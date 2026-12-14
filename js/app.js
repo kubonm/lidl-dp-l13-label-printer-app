@@ -24,8 +24,10 @@
     labels: 'M3 5h18v5.5H3zM3 14h18v5.5H3zM7 7.8h7M7 16.8h4', help: 'M9 9a3 3 0 1 1 4.5 2.6c-1 .6-1.5 1.2-1.5 2.4M12 17.5v.3M12 2.5a9.5 9.5 0 1 0 .01 0z',
     table: 'M3 4h18v16H3zM3 9.5h18M3 14.7h18M9.5 4v16', text: 'M4 7V4h16v3M12 4v16M8.5 20h7', qr: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM6.5 6.5v.01M17.5 6.5v.01M6.5 17.5v.01M14 14h3v3M21 14v3.5M14 21h3M21 21h-.5',
     barcode: 'M3 5v14M6.5 5v14M9 5v14M13 5v14M15.5 5v14M19 5v14M21 5v14', image: 'M3 4h18v16H3zM3 16l5-5 5 5 3-3 5 5M15.5 8.5v.01',
-    icon: 'M12 3l2.7 5.7 6.3.8-4.6 4.3 1.2 6.2L12 17l-5.6 3 1.2-6.2L3 9.5l6.3-.8z', shape: 'M3 3h11v11H3zM15 9.5a6 6 0 1 1-5.5 5.5',
+    clear: 'M4 6h16M9 6V3.5h6V6M6 6l1 14.5h10L18 6M10 10.5v6M14 10.5v6', icon: 'M12 3l2.7 5.7 6.3.8-4.6 4.3 1.2 6.2L12 17l-5.6 3 1.2-6.2L3 9.5l6.3-.8z', shape: 'M3 3h11v11H3zM15 9.5a6 6 0 1 1-5.5 5.5',
     duplicate: 'M8 8h13v13H8zM16 8V3H3v13h5', del: 'M4 6h16M9 6V3.5h6V6M6 6l1 14.5h10L18 6', front: 'M12 20V5M6 11l6-6 6 6', back: 'M12 4v15M6 13l6 6 6-6',
+    poster: 'M2.5 8h6v8h-6zM9.5 8h5v8h-5zM15.5 8h6v8h-6zM4.5 12h15', scan: 'M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4M7 8v8M10 8v8M13.5 8v8M17 8v8',
+    share: 'M12 15V3.5M7.5 8L12 3.5 16.5 8M5 12v8h14v-8', install: 'M12 3.5V15M7.5 10.5L12 15l4.5-4.5M4 20h16',
     rotate: 'M20 4v5.5h-5.5M19.5 9.5A8 8 0 1 0 20 14', center_h: 'M12 3v18M5 8h14v8H5z', center_v: 'M3 12h18M8 5h8v14H8z', fill_label: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
     left: 'M4 6h16M4 12h10M4 18h13', center: 'M4 6h16M7 12h10M5.5 18h13', right: 'M4 6h16M10 12h10M7 18h13', prev: 'M15 5l-7 7 7 7', next: 'M9 5l7 7-7 7', close: 'M6 6l12 12M18 6L6 18',
   };
@@ -48,7 +50,7 @@
 
   // ---- state
   I18N.set(prefs.lang || I18N.detect());
-  let doc = Label.cleanDoc(store.get('doc', null) || TEMPLATES.tpl_two());
+  let doc = Label.cleanDoc(store.get('doc', null) || {...TEMPLATES.tpl_welcome(), name: t('tpl_welcome')});
   let selId = null, tab = 'label', rowIndex = 0, rows = [], out = null, px = 4, guides = [];
   const sel = () => doc.els.find(e => e.id === selId);
   const printer = new LabelPrinter({
@@ -124,10 +126,10 @@
     [...$('liner').children].forEach((g, i) => { g.hidden = !gap; put(g, {left: left + (i ? pitch : -pitch), width: W * px, borderRadius: radius}); });
     $('rule').replaceChildren(...Array.from({length: Math.floor(W / 80) + 1}, (_, i) => h('span', {style: {left: left + i * 80 * px + 'px', top: top - 24 + 'px'}}, String(i * 10))));
     $('sizeInfo').textContent = `${+(W / DPMM).toFixed(1)} × ${doc.size.tape} mm`;
-    $('pager').hidden = rows.length < 2;
+    $('clear').disabled = !doc.els.length; $('pager').hidden = rows.length < 2;
     $('rowInfo').textContent = `${rows.length && rowIndex + 1} / ${rows.length}`;
     $('prevRow').disabled = !rowIndex; $('nextRow').disabled = rowIndex >= rows.length - 1;
-    overlay(); warning(); printButton();
+    overlay(); warning(); paintModes(); printButton();
   }
 
   const GRIPS = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]];
@@ -139,7 +141,7 @@
       const on = e.id === selId, bad = out.warnings.get(e.id)?.startsWith('err_');
       if (!on && !bad && e.id !== hoverId) continue;
       const el = h('div.hit' + (on ? '.sel' : '.hover') + (bad ? '.bad' : ''), {style: {left: e.x * px + 'px', top: e.y * px + 'px', width: e.w * px + 'px', height: e.h * px + 'px', rotate: e.rot + 'deg'}});
-      if (on) for (const [gx, gy] of GRIPS) {
+      if (on && e.type !== 'poster') for (const [gx, gy] of GRIPS) {
         if (keepsRatio(e) && !(gx && gy)) continue;
         if (e.type === 'shape' && e.kind === 'line' && gy) continue;
         if ((!gx && e.w * px < 46) || (!gy && e.h * px < 46 && !(e.type === 'shape' && e.kind === 'line'))) continue;
@@ -177,6 +179,7 @@
     document.activeElement?.blur?.();
     if (!e) return select(null);
     if (e.id !== selId) select(e.id);
+    if (e.type === 'poster') return; // always covers the whole label
     const start = {x: e.x, y: e.y}, others = doc.els.filter(o => o !== e).map(Label.bounds);
     const fixedWidth = doc.size.media === 'gap' || !doc.size.auto;
     const snapX = [4, ...(fixedWidth ? [out.W / 2, out.W - 4] : []), ...others.flatMap(b => [b.l, b.cx, b.r])];
@@ -236,7 +239,14 @@
     image: () => pickFile('image/*', addImage),
     icon: () => iconDialog(name => add({type: 'icon', name, w: 64, h: 64})),
     shape: () => add({type: 'shape', w: 100, h: 60}),
+    poster: () => { // a label of its own, because it changes what a series means
+      openDoc({size: doc.size, els: [{type: 'poster', text: t('ex_poster'), w: Label.labelWidth(doc), h: HEAD}]}); tiles(doc.els[0]); commit(); select(doc.els[0].id);
+      const f = $('panel').querySelector('textarea'); f?.focus({preventScroll: true}); f?.select();
+    },
+    scan: () => scanDialog(),
   };
+  /** A big text needs one label per tile. */
+  function tiles(e) { Object.assign(doc.series, {mode: 'count', start: 1, step: 1, count: e.rows * e.cols, keep: false}); rowIndex = 0; }
   function pickFile(accept, use) { const f = $('file'); f.accept = accept; f.value = ''; f.onchange = () => f.files[0] && use(f.files[0]); f.click(); }
 
   /** Shrink to what the head can resolve, so documents stay small. */
@@ -259,6 +269,8 @@
   }
   function duplicate() { const e = sel(); if (e) add({...e, x: e.x + 8, y: e.y + 8}); }
   function remove() { if (!sel()) return; commit(); doc.els = doc.els.filter(e => e.id !== selId); selId = null; tab = 'label'; commit(); refresh(); }
+  /** Empty label, one label per print. A loaded table stays available under Series. */
+  function clearAll() { commit(); doc.els = []; doc.series.mode = 'off'; selId = null; tab = 'label'; rowIndex = 0; commit(); refresh(); toast(t('cleared'), {label: t('undo'), action: undo}); }
   function order(d) { const i = doc.els.findIndex(e => e.id === selId), j = i + d; if (i < 0 || j < 0 || j >= doc.els.length) return; [doc.els[i], doc.els[j]] = [doc.els[j], doc.els[i]]; commit(); draw(); }
 
   // ---- inspector controls
@@ -297,17 +309,34 @@
       h('div.row', {}, range(e, 'spacing', t('spacing'), -5, 20), range(e, 'leading', t('leading'), 0.7, 2, 0.05)),
     ],
     qr: e => [
-      segmented(e, 'kind', [['text', t('kind_text')], ['wifi', t('kind_wifi')]], true),
-      ...(e.kind === 'text' ? [field(t('content'), area(e, 'data'))] : [
-        field(t('ssid'), input(e, 'ssid')),
-        h('div.row', {}, field(t('security'), choose(e, 'auth', [['WPA', 'WPA / WPA2'], ['WEP', 'WEP'], ['nopass', t('open_net')]], true)), e.auth !== 'nopass' && field(t('pass'), input(e, 'pass')))]),
-      field(t('ecc'), segmented(e, 'ecc', [['L', '7 %'], ['M', '15 %'], ['Q', '25 %'], ['H', '30 %']])),
+      field(t('content'), h('select', {onchange: ev => {
+        e.kind = ev.target.value;
+        if (e.kind === 'pay') { e.symbol = 'qr'; e.ecc = 'L'; const cx = e.x + e.w / 2; e.w = e.h = 96; e.y = 0; e.x = Math.round(clamp(cx - 48, 0, Math.max(0, Label.labelWidth(doc) - 96))); } // dense, needs all the room
+        edited(true);
+      }}, ['text', 'wifi', 'vcard', 'pay'].map(k => h('option', {value: k, selected: e.kind === k}, t('kind_' + k))))),
+      ...{
+        text: () => [area(e, 'data')],
+        wifi: () => [field(t('ssid'), input(e, 'ssid')),
+          h('div.row', {}, field(t('security'), choose(e, 'auth', [['WPA', 'WPA / WPA2'], ['WEP', 'WEP'], ['nopass', t('open_net')]], true)), e.auth !== 'nopass' && field(t('pass'), input(e, 'pass')))],
+        vcard: () => [field(t('full_name'), input(e, 'name')), field(t('org'), input(e, 'org')), h('div.row', {}, field(t('phone'), input(e, 'phone', {type: 'tel'})), field(t('email'), input(e, 'email', {type: 'email'}))), field(t('web'), input(e, 'web'))],
+        pay: () => [field(t('pay_standard'), choose(e, 'standard', [['sk', 'PAY by square (SK)'], ['cz', 'QR Platba (CZ)'], ['eu', 'EPC QR (SEPA)']], true)), field('IBAN', input(e, 'iban')),
+          h('div.row', {}, field(t('amount') + (e.standard === 'cz' ? ' (Kč)' : ' (€)'), input(e, 'amount', {inputMode: 'decimal'})), field(t('vs'), input(e, 'vs', {inputMode: 'numeric'}))),
+          field(t('payee'), input(e, 'payee')), field(t('pay_note'), input(e, 'note')), h('p.hint', {}, t('pay_hint'))],
+      }[e.kind](),
+      e.kind !== 'pay' && field(t('type'), segmented(e, 'symbol', [['qr', 'QR'], ['dm', 'DataMatrix']], true)),
+      e.symbol === 'qr' && field(t('ecc'), segmented(e, 'ecc', [['L', '7 %'], ['M', '15 %'], ['Q', '25 %'], ['H', '30 %']])),
     ],
+    poster: e => {
+      const size = key => h('input', {type: 'number', min: 1, max: key === 'cols' ? 30 : 12, value: e[key], onchange: ev => { e[key] = clamp(Math.round(ev.target.valueAsNumber) || 1, 1, +ev.target.max); tiles(e); edited(true); }});
+      return [field(t('content'), area(e, 'text', '.big')), field(t('font'), choose(e, 'font', fontList(e))), h('div.checks', {}, check(e, 'bold', t('bold')), check(e, 'italic', t('italic'))),
+        h('div.row', {}, field(t('poster_cols'), size('cols')), field(t('poster_rows'), size('rows'))), h('p.hint', {}, t('poster_hint', e.rows * e.cols))];
+    },
     barcode: e => [field(t('type'), choose(e, 'format', [['code128', 'Code 128'], ['ean13', 'EAN-13 / UPC'], ['ean8', 'EAN-8']])), field(t('content'), input(e, 'data')), check(e, 'caption', t('caption'))],
     image: e => [
-      field(t('rendering'), choose(e, 'mode', ['floyd', 'atkinson', 'threshold'].map(m => [m, t(m)]))),
-      range(e, 'light', t('light'), -100, 100), range(e, 'contrast', t('contrast'), -100, 100), check(e, 'invert', t('negative')),
-      h('div', {}, h('button.btn', {onclick: () => pickFile('image/*', async f => { try { const {src, ratio} = await readImage(f); e.src = src; e.w = Math.round(e.h * ratio); commit(); refresh(); } catch { toast(t('err_file'), {bad: true}); } })}, t('replace_image'))),
+      h('div.field', {}, h('span', {}, t('rendering')), h('div.modes', {id: 'modes'}, MODES.map(m => h('button', {ariaPressed: String(e.mode === m), onclick: () => { e.mode = m; edited(true); }}, h('canvas'), t(m))))),
+      range(e, 'light', t('light'), -100, 100), range(e, 'contrast', t('contrast'), -100, 100), range(e, 'sharp', t('sharp'), 0, 100),
+      h('div.checks', {}, check(e, 'auto', t('auto_levels')), check(e, 'invert', t('negative'))),
+      h('div.btns', {}, h('button.btn', {onclick: () => trim(e)}, t('trim')), h('button.btn', {onclick: () => pickFile('image/*', async f => { try { const {src, ratio} = await readImage(f); e.src = src; e.w = Math.round(e.h * ratio); commit(); refresh(); } catch { toast(t('err_file'), {bad: true}); } })}, t('replace_image'))),
     ],
     icon: e => [iconGrid(e.name, name => { e.name = name; edited(true); }), ICONS[e.name].s && range(e, 'weight', t('weight'), 0.5, 5, 0.1), check(e, 'invert', t('inverted'))],
     shape: e => [
@@ -316,6 +345,23 @@
       h('div.checks', {}, e.kind !== 'line' && check(e, 'fill', t('filled')), check(e, 'dash', t('dashed'))),
     ],
   };
+  const MODES = ['floyd', 'atkinson', 'bayer', 'halftone', 'threshold'];
+  /** Live thumbnails: the picture in every rendering, with the current settings. */
+  function paintModes() {
+    const box = $('modes'), e = sel(); if (!box || e?.type !== 'image') return;
+    [...box.querySelectorAll('canvas')].forEach((c, i) => { const w = Math.min(e.w, 400); Label.toCanvas(Label.render({size: {media: 'gap', len: w / DPMM}, els: [{...e, mode: MODES[i], rot: 0, x: 0, y: Math.round((HEAD - e.h) / 2)}]}), c); });
+  }
+  /** Cut off empty or single-coloured edges. */
+  async function trim(e) {
+    const img = new Image(); img.src = e.src; try { await img.decode(); } catch { return; }
+    const c = document.createElement('canvas'), g = c.getContext('2d', {willReadFrequently: true}), w = c.width = img.naturalWidth, hh = c.height = img.naturalHeight; g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, w, hh).data, same = i => d[3] < 8 ? d[i + 3] < 8 : Math.abs(d[i] - d[0]) + Math.abs(d[i + 1] - d[1]) + Math.abs(d[i + 2] - d[2]) < 48 && d[i + 3] > 8;
+    let l = w, r = -1, top = hh, b = -1;
+    for (let y = 0, i = 0; y < hh; y++) for (let x = 0; x < w; x++, i += 4) if (!same(i)) { if (x < l) l = x; if (x > r) r = x; if (y < top) top = y; if (y > b) b = y; }
+    if (r < l || (r - l === w - 1 && b - top === hh - 1)) return toast(t('trim_none'));
+    const cut = document.createElement('canvas'); cut.width = r - l + 1; cut.height = b - top + 1; cut.getContext('2d').drawImage(c, -l, -top);
+    e.src = cut.toDataURL('image/png'); e.w = Math.round(e.h * cut.width / cut.height); commit(); refresh();
+  }
   const iconGrid = (current, use) => h('div.icons', {}, Object.entries(ICONS).map(([name, i]) => h('button', {ariaPressed: String(name === current), ariaLabel: name, title: name, onclick: () => use(name)}, svg(i.s, i.f))));
 
   function elementPanel() {
@@ -331,7 +377,7 @@
         })), icBtn('front', () => order(1)), icBtn('back', () => order(-1)), icBtn('del', remove)),
       h('p.warn', {id: 'warning', hidden: true}),
       ...PANEL[e.type](e),
-      h('details', {open: positionOpen, ontoggle: ev => { positionOpen = ev.target.open; }}, h('summary', {}, t('position')), h('div', {},
+      e.type !== 'poster' && h('details', {open: positionOpen, ontoggle: ev => { positionOpen = ev.target.open; }}, h('summary', {}, t('position')), h('div', {},
         h('div.row', {}, posField('X', 'x'), posField('Y', 'y'), field(t('angle'), Object.assign(number(e, 'rot', -360, 360), {id: 'pos_rot'}))),
         h('div.row', {}, posField(t('width'), 'w'), posField(t('height'), 'h')))),
     ];
@@ -353,13 +399,14 @@
       !cont && h('div.btns', {}, [30, 40, 50].map(l => h('button.btn', {onclick: () => { s.len = l; edited(true); }}, `${l} mm`))),
       h('p.hint', {}, t('size_hint')),
       h('h3', {}, t('options')), check(s, 'turn', t('turn')), check(s, 'mirror', t('mirror')),
-      h('div.btns', {}, h('button.btn', {onclick: savePNG}, t('save_png')), h('button.btn', {disabled: !doc.els.length, onclick: () => { commit(); doc.els = []; selId = null; commit(); refresh(); }}, t('clear'))),
+      h('div.btns', {}, h('button.btn', {onclick: savePNG}, t('save_png'))),
     ];
   }
 
   function seriesPanel() {
-    const s = doc.series, list = [segmented(s, 'mode', ['off', 'count', 'data'].map(m => [m, t('series_' + m)]), true)];
-    if (s.mode === 'count') list.push(h('div.row', {}, field(t('start'), number(s, 'start', -1e9, 1e9)), field(t('step'), number(s, 'step', -1e6, 1e6)), field(t('count'), number(s, 'count', 1, 999))), h('p.hint', {}, t('series_count_hint')));
+    const s = doc.series, list = [segmented(s, 'mode', ['off', 'count', 'data', 'form'].map(m => [m, t('series_' + m)]), true)];
+    if (s.mode === 'count') list.push(h('div.row', {}, field(t('start'), number(s, 'start', -1e9, 1e9)), field(t('step'), number(s, 'step', -1e6, 1e6)), field(t('count'), number(s, 'count', 1, 999))), check(s, 'keep', t('keep_numbers')), h('p.hint', {}, t('series_count_hint')));
+    if (s.mode === 'form') list.push(...formSetup(s));
     if (s.mode === 'data') {
       const {names, rows: data} = Label.table(s);
       list.push(h('button.btn' + (data.length ? '' : '.main'), {onclick: () => pickFile('.xlsx,.xlsm,.csv,.tsv,.txt', openTable)}, svg(UI.table), t('csv_open')));
@@ -378,6 +425,36 @@
     list.push(h('p.hint', {}, t('date_hint')));
     return list;
   }
+
+  // ---- forms: labels with blanks to fill in
+  function formSetup(s) {
+    s.form = Label.formFields(doc);
+    const name = h('input', {placeholder: t('form_name'), ariaLabel: t('form_name'), maxLength: 40, onkeydown: ev => { if (ev.key === 'Enter') addField(); }});
+    const addField = () => { const key = name.value.replace(/[{}:+\s-]+/g, ' ').trim(); if (key) { insertToken(`{{${key}}}`, 'text'); refresh(); } else name.focus(); };
+    return [
+      s.form.length > 0 && h('button.btn.main', {onclick: formDialog}, t('form_fill')),
+      ...s.form.map(f => h('div.row', {}, field(f.key, f.type === 'list' ? input(f, 'list', {placeholder: t('form_options')}) : formInput(f, edited)), h('label.field.kind', {}, h('span', {}, t('type')), choose(f, 'type', ['text', 'number', 'date', 'list'].map(k => [k, t('form_' + k)]), true)))),
+      h('div.row', {}, name, h('button.btn', {onclick: addField}, t('form_add'))), h('p.hint', {}, t('form_hint')),
+    ];
+  }
+  function formInput(f, changed) {
+    const set = ev => { f.value = ev.target.value; changed(); };
+    if (f.type !== 'list') return h('input', {type: f.type === 'number' ? 'text' : f.type, inputMode: f.type === 'number' ? 'decimal' : 'text', value: f.value, autocomplete: 'off', oninput: set, onchange: commit});
+    const options = f.list.split(/[;,\n]/).map(x => x.trim()).filter(Boolean); if (options.length && !options.includes(f.value)) f.value = options[0];
+    return h('select', {onchange: ev => { set(ev); commit(); }}, options.map(o => h('option', {value: o, selected: o === f.value}, o)));
+  }
+  function formDialog() {
+    const s = doc.series; s.mode = 'form'; s.form = Label.formFields(doc);
+    for (const f of s.form) if (f.type === 'date' && !f.value) { const d = new Date(); f.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+    const view = h('canvas.preview'), amount = h('input', {type: 'number', min: 1, max: 99, value: copies(), onchange: () => setCopies(+amount.value || 1)});
+    const look = () => { Label.toCanvas(Label.render(doc, Label.seriesRows(s)[0]), view); draw(); };
+    const controls = s.form.map(f => field(f.key, formInput(f, look)));
+    show(doc.name || t('series_form'), [view, ...controls, h('div.row', {}, field(t('copies'), amount), h('button.btn.main.grow', {onclick: async () => {
+      setCopies(+amount.value || 1); commit(); rows = Label.seriesRows(s); printButton(); await print(); if (!dialog.open && doc.series.mode === 'form') formDialog();
+    }}, t('print')))], {small: true});
+    Label.loadImages(doc).then(look); look(); dialog.querySelector('.dbody input, .dbody select')?.focus();
+  }
+
   const keepTab = fn => { const keep = tab; fn(); tab = keep; buildPanel(); };
   function insertToken(token, as) {
     const e = sel(), key = {text: 'text', qr: 'data', barcode: 'data'}[as];
@@ -469,7 +546,7 @@
   dialog.addEventListener('close', () => { dialog.rebuild = null; });
   function show(title, body, {small, rebuild} = {}) {
     dialog.className = small ? 'small' : '';
-    dialog.replaceChildren(h('div.dhead', {}, h('h2', {tabIndex: -1, autofocus: true}, title), icBtn('close', () => dialog.close())), h('div.dbody', {}, body));
+    dialog.replaceChildren(h('div.dhead', {}, h('h2', {tabIndex: -1, autofocus: true}, title), icBtn('close', () => dialog.close())), h('div.dbody', {}, body.filter(Boolean)));
     dialog.rebuild = rebuild; if (!dialog.open) dialog.showModal();
   }
   function iconDialog(use) { show(t('icon'), [iconGrid(null, name => { dialog.close(); use(name); })]); }
@@ -488,10 +565,56 @@
       h('h3', {}, t('saved')),
       saved.length ? h('div.cards', {}, saved.map((d, i) => h('div.cardwrap', {}, card(d.name || t('untitled'), d), icBtn('del', () => { keep(saved.filter((_, k) => k !== i)); libraryDialog(); })))) : h('p.hint', {}, t('saved_none')),
       h('div.btns', {},
-        h('button.btn.main', {onclick: () => { const same = saved.findIndex(d => d.name && d.name === doc.name), list = saved.slice(); same >= 0 ? list[same] = doc : list.unshift(doc); if (keep(list)) { toast(t('saved_ok')); libraryDialog(); } }}, t('save_current')),
+        h('button.btn.main', {onclick: () => { const same = saved.findIndex(d => d.name && d.name === doc.name), list = saved.slice(); same >= 0 ? list[same] = doc : list.unshift(doc); if (keep(list)) { navigator.storage?.persist?.().catch(() => {}); toast(t('saved_ok')); libraryDialog(); } }}, t('save_current')),
         h('button.btn', {onclick: () => { const url = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 1)], {type: 'application/json'})); download(fileName('label.json'), url); setTimeout(() => URL.revokeObjectURL(url), 5000); }}, t('export')),
-        h('button.btn', {onclick: () => pickFile('.json,application/json', async f => { try { const d = JSON.parse(await f.text()); if (!Array.isArray(d?.els)) throw new Error('not a label'); openDoc(d); dialog.close(); } catch (e) { console.error(e); toast(t('err_file'), {bad: true}); } })}, t('import'))),
+        h('button.btn', {onclick: () => pickFile('.json,application/json', openJSON)}, t('import')), h('button.btn', {onclick: shareDialog}, t('share'), '…')),
     ]);
+  }
+
+  async function openJSON(f) {
+    try { const d = JSON.parse(await f.text()); if (!Array.isArray(d?.els)) throw new Error('not a label'); openDoc(d); dialog.close(); } catch (e) { console.error(e); toast(t('err_file'), {bad: true}); }
+  }
+
+  // ---- links
+  async function shareDialog() {
+    commit();
+    const url = `${location.href.split(/[?#]/)[0]}#l=${await Label.pack(doc)}`, secret = doc.els.some(e => e.type === 'qr' && ((e.kind === 'wifi' && e.pass) || e.kind === 'pay'));
+    const box = h('textarea.mono', {value: url, readOnly: true, rows: 4, onfocus: () => box.select()});
+    const copy = async () => { try { await navigator.clipboard.writeText(url); } catch { box.select(); document.execCommand('copy'); } toast(t('copied')); };
+    show(t('share'), [h('p', {}, t('share_hint')), box, secret && h('p.warn', {}, t('share_secret')), url.length > 8000 && h('p.warn', {}, t('share_long')), location.protocol === 'file:' && h('p.warn', {}, t('share_file')),
+      h('div.btns', {}, h('button.btn.main', {onclick: copy}, t('copy_link')), navigator.share && h('button.btn', {onclick: () => navigator.share({title: doc.name || t('app'), url}).catch(() => {})}, t('send')))], {small: true});
+  }
+  async function openLink() {
+    const m = /^#l=([\w-]+)$/.exec(location.hash); if (!m) return;
+    history.replaceState(null, '', location.pathname + location.search);
+    try { openDoc(await Label.unpack(m[1])); if (doc.series.mode === 'form') formDialog(); else toast(t('opened_link'), {label: t('undo'), action: undo}); } catch (e) { console.error(e); toast(t('err_link'), {bad: true}); }
+  }
+  addEventListener('hashchange', openLink);
+
+  // ---- scanner
+  async function scanDialog() {
+    const video = h('video', {muted: true, playsInline: true, autoplay: true}), note = h('p.hint', {}, t('scan_hint')), body = h('div.scan', {}, video);
+    let stream, over = false; const stop = () => { over = true; stream?.getTracks().forEach(x => x.stop()); };
+    const found = ({format, text}) => {
+      stop(); navigator.vibrate?.(60);
+      const make = () => format === 'qr' || format === 'dm' ? {type: 'qr', symbol: format, data: text, w: 84, h: 84} : {type: 'barcode', format, data: text, w: Math.min(220, Label.labelWidth(doc) - 16), h: 80};
+      show(t('scanned'), [h('p.code', {}, text), h('div.btns', {}, h('button.btn.main', {onclick: () => { dialog.close(); const e = make(); openDoc({size: doc.size, els: [{...e, x: Math.round((Label.labelWidth({...doc, els: []}) - e.w) / 2), y: (HEAD - e.h) / 2}]}); }}, t('scan_new')),
+        h('button.btn', {onclick: () => { dialog.close(); add(make()); }}, t('scan_add')), h('button.btn', {onclick: scanDialog}, t('scan_again')))], {small: true});
+    };
+    const photo = async f => { const url = URL.createObjectURL(f), img = new Image(); img.src = url; try { await img.decode(); const hit = await Scan.read(img); hit ? found(hit) : toast(t('scan_none'), {bad: true}); } catch (e) { console.error(e); toast(t('err_file'), {bad: true}); } finally { URL.revokeObjectURL(url); } };
+    show(t('scan'), [body, note, h('div.btns', {}, h('button.btn', {onclick: () => pickFile('image/*', photo)}, t('scan_photo')))], {small: true});
+    dialog.addEventListener('close', stop, {once: true});
+    Scan.qr().then(yes => { if (!yes) note.textContent += ' ' + t('scan_bars'); });
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'environment', width: {ideal: 1280}, height: {ideal: 720}}});
+      if (over) return stop(); video.srcObject = stream; await video.play();
+    } catch (e) { console.warn(e); if (over) return; body.remove(); note.textContent = t('scan_nocam'); return; }
+    let last = '';
+    while (!over) { // the same answer twice in a row
+      const hit = await Scan.read(video), key = hit ? hit.format + hit.text : last;
+      if (over) return; if (hit && key === last) return found(hit);
+      last = key; await new Promise(r => setTimeout(r, 120));
+    }
   }
 
   function helpDialog() {
@@ -499,7 +622,9 @@
       !LabelPrinter.supported && h('p.warn', {}, t('no_bt')),
       field(t('language'), h('select', {onchange: e => { prefs.lang = e.target.value; savePrefs(); I18N.set(prefs.lang); texts(); refresh(); helpDialog(); }}, Object.entries(I18N.LANGS).map(([c, n]) => h('option', {value: c, selected: c === I18N.lang}, n)))),
       ...['connect', 'batch', 'keys', 'privacy'].flatMap(k => [h('h3', {}, t('help_' + k)), h('p', {}, t(`help_${k}_t`))]),
+      installer && h('div', {}, h('button.btn', {onclick: install}, svg(UI.install), t('install'))),
       h('p.hint', {}, t('unofficial')),
+      h('p.hint', {}, 'made by ', h('a', {href: 'https://kjubounmedia.com', target: '_blank', rel: 'noopener'}, 'kjubounmedia'), ' & AI'),
     ], {small: true});
   }
 
@@ -565,28 +690,54 @@
     const n = rows.reduce((a, r) => a + Label.copiesOf(r), 0) * copies();
     b.textContent = job ? t('printing', job.done, job.total) : n > 1 ? t('print_n', n) : t('print');
   }
+  /** Every label of a job in printing order. only: a single row, otherwise the whole series. */
+  const jobList = ({doc: d, only, each}) => { const all = Label.seriesRows(d.series); return (only != null ? [all[only]] : all).flatMap(r => new Array(only != null ? each : Label.copiesOf(r) * each).fill(r)); };
   async function print(only) {
     if (job) { job.abort(); printButton(); return; }
     if ($('print').disabled) return;
     commit();
-    const jobDoc = JSON.parse(JSON.stringify(doc)), all = Label.seriesRows(jobDoc.series), each = copies();
-    const list = (only === true ? [all[rowIndex]] : all).flatMap(r => new Array(only === true ? each : Label.copiesOf(r) * each).fill(r)), total = list.length;
-    if (!printer.connected && !await connect(undefined, true)) return;
+    await runJob({doc: JSON.parse(JSON.stringify(doc)), only: only === true ? rowIndex : null, each: copies()}, 0);
+  }
+  async function runJob(spec, from, align) {
+    const jobDoc = spec.doc, list = jobList(spec).slice(from), total = list.length, gap = jobDoc.size.media === 'gap';
+    if (!total || (!printer.connected && !await connect(undefined, true))) return;
     if (total > 20 && !confirm(t('many', total))) return;
-    if (printer.isNew && jobDoc.size.media === 'gap' && printer.profile.verified) {
-      const answer = await askAlign();
-      if (!answer) return;
-      if (answer === 'align') try { await printer.align(); } catch (e) { fail(e); return; }
+    if (!align && printer.isNew && gap && printer.profile.verified) {
+      const answer = await askAlign(); if (!answer) return; align = answer === 'align';
     }
+    if (align && gap) try { await printer.align(); } catch (e) { fail(e); return; }
     await Label.loadImages(jobDoc);
-    job = Object.assign(new AbortController(), {done: 0, total}); printButton();
+    job = Object.assign(new AbortController(), {done: 0, total}); printButton(); resumeBar();
+    const track = from + total > 1 && store.set('resume', spec), lock = await navigator.wakeLock?.request('screen').catch(() => null); // keep phones awake
+    if (track) store.set('resumeAt', from);
     try {
       let last, raster;
       const done = await printer.print(total, i => { if (list[i] !== last) { last = list[i]; raster = Label.toRaster(Label.render(jobDoc, last), jobDoc.size); } return raster; },
-        {density: prefs.density, gap: jobDoc.size.media === 'gap', signal: job.signal, onProgress: d => { job.done = d; printButton(); }});
+        {density: prefs.density, gap, signal: job.signal, onProgress: d => { job.done = d; if (track) store.set('resumeAt', from + Math.max(0, d - 1)); printButton(); }}); // the last one sent may be incomplete
+      if (done < total) store.set('resumeAt', from + done);
+      else { if (track) store.set('resume', null); if (spec.only == null) countOn(jobDoc); }
       toast(t('printed', done));
       remember(jobDoc);
-    } catch (e) { fail(e); } finally { job = null; printButton(); }
+    } catch (e) { fail(e); } finally { job = null; lock?.release().catch(() => {}); printButton(); resumeBar(); }
+  }
+  /** The next series starts where this one ended, in the open label and in its saved copy. */
+  function countOn({name, series: s}) {
+    if (s.mode !== 'count' || !s.keep) return;
+    const next = x => { if (x.series?.mode !== 'count' || x.series.start !== s.start || x.series.step !== s.step) return false; x.series.start = s.start + s.step * s.count; return true; };
+    const saved = store.get('library', []), twin = name && saved.find(d => d.name === name);
+    if (twin && next(twin)) store.set('library', saved);
+    if (doc.name === name && next(doc)) { commit(); refresh(); }
+  }
+  function resumeBar() {
+    const bar = $('resume'), spec = job ? null : store.get('resume', null); bar.hidden = true; if (!spec) return;
+    spec.doc = Label.cleanDoc(spec.doc); const total = jobList(spec).length, at = store.get('resumeAt', 0); if (at >= total) return;
+    bar.replaceChildren(h('span', {}, t('unfinished', at, total)), h('button.btn', {onclick: () => resumeDialog(spec, at, total)}, t('resume'), '…'), icBtn('close', () => { store.set('resume', null); resumeBar(); })); bar.hidden = false;
+  }
+  function resumeDialog(spec, at, total) {
+    const list = jobList(spec), gap = spec.doc.size.media === 'gap', view = h('canvas.preview'), from = h('input', {type: 'number', min: 1, max: total, value: at + 1, oninput: () => look()});
+    const start = () => clamp(Math.round(from.valueAsNumber) || 1, 1, total) - 1, look = () => Label.toCanvas(Label.render(spec.doc, list[start()]), view), go = align => () => { const at0 = start(); dialog.close(); runJob(spec, at0, align); };
+    show(t('resume'), [h('p', {}, t('resume_hint')), field(t('resume_from', total), from), view, h('div.btns', {}, gap && h('button.btn.main', {onclick: go(true)}, t('resume_align')), h('button.btn' + (gap ? '' : '.main'), {onclick: go(false)}, t('resume_only')))], {small: true});
+    Label.loadImages(spec.doc).then(look); look();
   }
 
   /** Keep the last labels for reprinting. Best effort: the oldest go first when storage is full. */
@@ -600,8 +751,8 @@
   function texts() {
     document.title = $('brand').textContent = t('app');
     $('docName').placeholder = t('untitled'); $('docName').setAttribute('aria-label', t('untitled'));
-    for (const [id, key] of [['undo', 'undo'], ['redo', 'redo'], ['openHelp', 'help'], ['prevRow', 'prev'], ['nextRow', 'next']]) { $(id).replaceChildren(svg(UI[key])); $(id).title = t(key); $(id).setAttribute('aria-label', t(key)); }
-    $('openLibrary').replaceChildren(svg(UI.labels), t('labels')); $('onlyThis').textContent = t('only_this');
+    for (const [id, key] of [['undo', 'undo'], ['redo', 'redo'], ['openHelp', 'help'], ['share', 'share'], ['install', 'install'], ['prevRow', 'prev'], ['nextRow', 'next']]) { $(id).replaceChildren(svg(UI[key])); $(id).title = t(key); $(id).setAttribute('aria-label', t(key)); }
+    $('openLibrary').replaceChildren(svg(UI.labels), t('labels')); resumeBar(); $('onlyThis').textContent = t('only_this'); $('clear').replaceChildren(svg(UI.clear), h('span', {}, t('clear'))); $('clear').title = t('clear'); $('clear').setAttribute('aria-label', t('clear'));
     $('tools').replaceChildren(...Object.entries(ADD).map(([k, fn]) => h('button', {onclick: fn}, svg(UI[k]), t(k))));
     $('copiesLbl').textContent = t('copies'); $('densityLbl').textContent = t('darkness');
     $('density').replaceChildren(...[0, 1, 2].map(d => h('button', {ariaPressed: String(prefs.density === d), onclick: () => { prefs.density = d; savePrefs(); texts(); }}, t('d' + d))));
@@ -610,7 +761,7 @@
   const setCopies = n => { $('copies').value = clamp(n, 1, 99); printButton(); };
   $('less').onclick = () => setCopies(copies() - 1); $('more').onclick = () => setCopies(copies() + 1);
   $('copies').oninput = printButton; $('copies').onchange = () => setCopies(copies());
-  $('undo').onclick = undo; $('redo').onclick = redo; $('openLibrary').onclick = libraryDialog; $('openHelp').onclick = helpDialog; $('print').onclick = print; $('onlyThis').onclick = () => print(true);
+  $('undo').onclick = undo; $('redo').onclick = redo; $('openLibrary').onclick = libraryDialog; $('openHelp').onclick = helpDialog; $('share').onclick = shareDialog; $('clear').onclick = clearAll; $('install').onclick = install; $('print').onclick = print; $('onlyThis').onclick = () => print(true);
   $('printerBtn').onclick = () => printer.connected ? printerDialog() : connect();
   $('docName').oninput = e => { doc.name = e.target.value; }; $('docName').onchange = commit;
   $('prevRow').onclick = () => { rowIndex--; draw(); }; $('nextRow').onclick = () => { rowIndex++; draw(); };
@@ -634,11 +785,10 @@
 
   const CLIP = 'stitkovacka:';
   addEventListener('copy', ev => { if (typing(ev.target) || dialog.open || !sel() || String(getSelection())) return; ev.preventDefault(); ev.clipboardData.setData('text/plain', CLIP + JSON.stringify(sel())); });
+  const openFile = f => Sheet.isTable(f) ? openTable(f) : f.type.startsWith('image/') ? addImage(f) : openJSON(f);
   async function receive(data) {
-    const file = [...data.files].find(f => f.type.startsWith('image/')), text = data.getData('text/plain');
-    const sheet = [...data.files].find(Sheet.isTable);
-    if (sheet) return openTable(sheet);
-    if (file) return addImage(file);
+    const files = [...data.files], text = data.getData('text/plain');
+    if (files.length) return openFile(files.find(Sheet.isTable) || files.find(f => f.type.startsWith('image/')) || files[0]);
     if (text.startsWith(CLIP)) { try { const e = JSON.parse(text.slice(CLIP.length)); if (PANEL[e?.type]) add({...e, x: e.x + 8, y: e.y + 8}); } catch { /* not ours */ } }
     else if (text.trim()) add({type: 'text', text: text.trim().slice(0, 500), w: Math.min(200, Label.labelWidth(doc) - 16), h: 60});
   }
@@ -652,7 +802,25 @@
   addEventListener('beforeunload', ev => { if (job) ev.preventDefault(); });
   new ResizeObserver(draw).observe($('scroller'));
 
-  texts(); historyButtons(); refresh();
+  // ---- installed app
+  let installer = null;
+  addEventListener('beforeinstallprompt', ev => { ev.preventDefault(); installer = ev; $('install').hidden = false; });
+  addEventListener('appinstalled', () => { installer = null; $('install').hidden = true; });
+  async function install() { const ask = installer; if (!ask) return; installer = null; $('install').hidden = true; dialog.close(); await ask.prompt(); }
+  /** Shortcuts, and things shared to the app from a phone. */
+  async function launch() {
+    const todo = new URLSearchParams(location.search).get('do');
+    if (todo) history.replaceState(null, '', location.pathname + location.hash);
+    if (todo === 'new') openDoc({}); else if (todo === 'scan') scanDialog(); else if (todo === 'excel') { doc.series.mode = 'data'; tab = 'series'; commit(); refresh(); }
+    else if (todo === 'shared' && 'caches' in window) {
+      const box = await caches.open('inbox-stitkovacka'), [file, text] = await Promise.all(['file', 'text'].map(k => box.match(k))); await caches.delete('inbox-stitkovacka');
+      if (file) await openFile(new File([await file.blob()], decodeURIComponent(file.headers.get('x-name') || 'file'), {type: file.headers.get('content-type') || ''}));
+      else if (text) { const s = (await text.text()).trim().slice(0, 500); if (/^https?:\/\/\S+$/.test(s)) add({type: 'qr', data: s, w: 84, h: 84}); else if (s) add({type: 'text', text: s, w: 200, h: 60}); }
+    }
+  }
+  window.launchQueue?.setConsumer(async p => { if (p.files?.length) try { await openFile(await p.files[0].getFile()); } catch (e) { tableFail(e); } });
+
+  texts(); historyButtons(); refresh(); openLink(); launch().catch(console.error);
   if (!LabelPrinter.supported) toast(t('no_bt'), {ms: 15000});
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(console.warn);
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(console.warn);
 })();

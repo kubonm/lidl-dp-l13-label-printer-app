@@ -4,6 +4,14 @@
   const T = (text, x, y, w, h, o = {}) => ({type: 'text', text, x, y, w, h, ...o});
   const light = {bold: false};
   window.TEMPLATES = {
+    // Shown on the first visit: one of each common element, ready to be clicked and changed.
+    tpl_welcome: () => ({els: [
+      {type: 'shape', kind: 'rect', x: 2, y: 2, w: 236, h: 92, radius: 10, stroke: 3},
+      {type: 'icon', name: 'heart', x: 10, y: 11, w: 32, h: 32, weight: 2.5},
+      T(t('ex_welcome'), 46, 9, 110, 36, {align: 'left'}),
+      {type: 'shape', kind: 'line', x: 12, y: 49, w: 142, h: 6, stroke: 2},
+      T(t('ex_welcome_note'), 12, 60, 142, 22, {...light, align: 'left'}),
+      {type: 'qr', data: 'Welcome', x: 157, y: 10, w: 76, h: 76}]}),
     tpl_name: () => ({els: [T(t('ex_name'), 12, 10, 216, 76)]}),
     tpl_two: () => ({els: [
       T(t('ex_title'), 10, 8, 220, 46),
@@ -24,6 +32,12 @@
       {type: 'icon', name: 'snow', x: 10, y: 21, w: 54, h: 54},
       T(t('ex_soup'), 74, 8, 158, 48, {align: 'left'}),
       T('{{date:DD.MM.YY}} → {{date+90:DD.MM.YY}}', 74, 64, 158, 22, {...light, align: 'left'})]}),
+    tpl_form: () => ({
+      els: [T(`{{${t('ex_food')}}}`, 8, 4, 224, 44), {type: 'shape', kind: 'line', x: 8, y: 49, w: 224, h: 6, stroke: 2},
+        T(`${t('ex_cooked')}: {{${t('ex_cooked')}:DD.MM.YYYY}}`, 8, 56, 224, 17, {...light, align: 'left'}),
+        T(`${t('ex_use_by')}: {{${t('ex_cooked')}+90:DD.MM.YYYY}}`, 8, 76, 224, 17, {align: 'left'})],
+      series: {mode: 'form', form: [{key: t('ex_food'), type: 'text', value: t('ex_soup')}, {key: t('ex_cooked'), type: 'date', value: new Date().toLocaleDateString('sv')}]},
+    }),
     tpl_price: () => ({els: [T('2,49 €', 10, 6, 220, 58), T(t('ex_tea'), 10, 68, 220, 24, light)]}),
     tpl_cable: () => ({els: [
       T(t('ex_router'), 10, 22, 100, 52),

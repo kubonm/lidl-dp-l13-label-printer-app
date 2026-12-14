@@ -188,5 +188,6 @@
   }
 
   window.qrEncode = qrEncode;
+  window.BAR_TABLES = {C128, EAN_L, EAN_P}; // for the scanner
   window.barcodeEncode = (type, text) => type === 'ean13' ? ean(text, 13) : type === 'ean8' ? ean(text, 8) : code128(text);
 })();

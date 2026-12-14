@@ -5,6 +5,7 @@
 'use strict';
 window.installMockPrinter = (opts = {}) => {
   const PITCH = 296, STOP = 40; // 30 mm label + 7 mm gap; "next label" stops 40 dots early
+  const LAG = opts.lag ?? 35, SETTLE = 1500, BUFFER = 200; // a raster sent while the tape is warm starts LAG dots late
   const m = {
     pos: opts.pos ?? 0, name: opts.name ?? 'L13_TEST_BLE', model: opts.model ?? 'DP-L13', status: 0, battery: 80, autoOff: 5, density: 1,
     packet: 100, credits: 4, prints: [], log: [], errors: [], maxBack: 0, busyUntil: 0, speed: opts.speed ?? 0.05,
@@ -19,7 +20,7 @@ window.installMockPrinter = (opts = {}) => {
   const FLOW = uuid(0xff03), RX = uuid(0xff01);
   const ascii = s => [...s].map(c => c.charCodeAt(0));
   const busy = () => performance.now() < m.busyUntil;
-  const move = dots => { m.pos += dots; m.busyUntil = Math.max(performance.now(), m.busyUntil) + Math.abs(dots) * m.speed; };
+  const move = dots => { m.pos += dots; m.busyUntil = Math.max(performance.now(), m.busyUntil) + Math.abs(dots) * m.speed; if (dots > 0) m.warm = m.busyUntil + SETTLE; };
 
   // [prefix, total length, handler]
   const COMMANDS = [
@@ -35,7 +36,7 @@ window.installMockPrinter = (opts = {}) => {
     [[0x1b, 0x4a], 3, b => { m.log.push('feed ' + b[2]); move(b[2]); }],
     [[0x1f, 0x11, 0x11], 4, b => { m.log.push('back ' + b[3]); m.maxBack = Math.max(m.maxBack, b[3]); move(-b[3]); }],
     [[0x1d, 0x0c], 2, () => {
-      m.log.push('next');
+      m.log.push('next'); m.sought = true;
       move(Math.ceil((m.pos + STOP + 1) / PITCH) * PITCH - STOP - m.pos);
       emit(RX, ascii('OK'), m.busyUntil - performance.now());
     }],
@@ -50,6 +51,9 @@ window.installMockPrinter = (opts = {}) => {
         const w = b[4] | b[5] << 8, rows = b[6] | b[7] << 8;
         if (b.length < 8 + w * rows) return;
         const data = Uint8Array.from(b.splice(0, 8 + w * rows).slice(8)), label = Math.round(m.pos / PITCH);
+        if (!data.some(Boolean)) { m.log.push('blank ' + rows); move(rows); continue; }
+        if (m.sought && performance.now() < m.warm) m.pos += LAG;
+        m.sought = false;
         m.prints.push({at: m.pos, label, offset: m.pos - label * PITCH, rows, w, data, density: m.density});
         m.log.push('raster'); move(rows);
         continue;
@@ -65,7 +69,7 @@ window.installMockPrinter = (opts = {}) => {
     if (!m.connected) throw new DOMException('GATT Server is disconnected', 'NetworkError');
     if (bytes.length > m.packet) m.errors.push(`packet of ${bytes.length} bytes`);
     if (--m.credits < 0) m.errors.push('wrote without credit');
-    setTimeout(() => { m.buf.push(...bytes); parse(); m.credits++; emit(FLOW, [1, 1], 0); }, 1);
+    setTimeout(() => { m.buf.push(...bytes); parse(); setTimeout(() => { m.credits++; emit(FLOW, [1, 1], 0); }, m.busyUntil - performance.now() - BUFFER * m.speed); }, 1);
   }
   const characteristic = id => ({
     addEventListener: (_, f) => { (listeners[id] ||= new Set()).add(f); },

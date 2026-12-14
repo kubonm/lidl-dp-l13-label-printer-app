@@ -60,10 +60,21 @@ Measured with 30 mm labels and a gap of about 7 mm ✔:
 - `1D 0C` stops **40 dots (5 mm) before** the edge of the next label, so follow it with `1B 4A 28`.
 - The cutter sits about 88 dots (11 mm) past the head. With the next label aligned to the head, the cutter is still over the label just printed.
 
+### A series prints differently from a single label ✔
+
+A label sent while the tape is still warm from the previous one starts about **35 dots (4.4 mm) later** than
+the same label sent after a pause. The reason is unknown. It happened to six of the
+seven labels printed that way, between 4 and 5.7 mm. With about
+1.5 s of rest the shift is gone. So the first label of a job needs `1B 4A 28` after `1D 0C`, the following ones only `1B 4A 05`.
+
 A job therefore looks like this:
 
-1. `1F 11 11 24`: pull back the 36 dots the last job pushed out
-2. start, raster, `1D 0C`, `1B 4A 28`, end; repeat for each label
-3. `1B 4A 24`: push out 36 dots, so that the tape tears about 2 mm behind the label
+1. wait until the tape has rested for 1.7 s since the last job
+2. `1F 11 11 24`: pull back the 36 dots the last job pushed out
+3. start, raster, then for every further label `1D 0C`, `1B 4A 05`, raster
+4. `1D 0C`, `1B 4A 4C` (40 + 36, so that the tape tears about 2 mm behind the label), end
+
+Send the commands of a series without waiting for replies, so that the tape never stops between labels.
+Only the last `1D 0C` then answers `OK`.
 
 Once torn off, only those 88 dots of tape remain in front of the head. The driver never pulls back more than 56 dots at once, because the tape could otherwise slip out of the roller.

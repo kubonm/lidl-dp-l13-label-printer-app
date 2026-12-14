@@ -164,3 +164,24 @@ td[contenteditable]:hover { background: var(--field); } td[contenteditable]:focu
   .toasts, .toasts:popover-open { bottom: auto; top: 92px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: 3s !important; transition: none !important; } }
+
+/* resuming, forms, scanner, picture modes */
+.resume { display: flex; align-items: center; gap: 8px; padding: 6px 4px 6px 12px; border-radius: var(--r); background: color-mix(in srgb, var(--yellow) 28%, transparent); font-size: 13px; }
+.resume span { flex: 1; } .resume .btn { border-color: var(--ink); min-height: 32px; white-space: nowrap; } .resume .ic { width: 32px; height: 32px; }
+.credit { opacity: .8; font-size: 12px; margin-right: auto; } .credit a { color: inherit; text-underline-offset: 2px; } .credit:hover { opacity: 1; }
+dialog a { color: inherit; }
+canvas.preview { width: calc(100% - 20px); max-height: 130px; object-fit: contain; background: #fff; border-radius: 6px; image-rendering: pixelated; box-shadow: 0 0 0 10px var(--mat); margin: 10px 0 14px; padding: 4px; align-self: center; }
+.btn.grow { min-height: 42px; } .row > .btn { flex: none; } .row > .btn.grow { flex: 2; } .row > .field.kind { flex: 0 0 106px; }
+.modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.modes button { display: flex; flex-direction: column; gap: 5px; align-items: center; padding: 5px; border: 2px solid var(--line); font-size: 12px; line-height: 1.2; } .modes button:hover { background: var(--hover); }
+.modes button[aria-pressed=true] { border-color: var(--ink); font-weight: 600; } .modes canvas { width: 100%; height: 56px; object-fit: contain; background: #fff; border-radius: 4px; }
+.scan { position: relative; background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 4 / 3; } .scan video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.scan::after { content: ""; position: absolute; left: 8%; right: 8%; top: 50%; border-top: 2px solid var(--yellow); }
+p.code { font: 600 20px/1.4 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+@media (max-width: 760px) { .credit { display: none; } }
+@media (min-width: 761px) and (max-width: 1000px) { .top { gap: 8px; } .docname { min-width: 0; } .topbtns { min-width: 0; } .quiet { padding: 0 8px; } .printer { min-width: 0; padding: 0 11px 0 9px; } .printer span { overflow: hidden; text-overflow: ellipsis; } }
+.led { flex: none; } #sizeInfo, #rowInfo { white-space: nowrap; }
+@media (min-width: 761px) and (max-width: 1000px) { .side .stepper input { width: 30px; } .stepper button { width: 28px; } }
+.stagebar .quiet:hover:enabled { background: rgb(255 255 255 / .14); } #clear { white-space: nowrap; }
+@media (max-width: 1000px) { #clear span { display: none; } }
+@media (max-width: 760px) { #clear { margin-right: auto; } }

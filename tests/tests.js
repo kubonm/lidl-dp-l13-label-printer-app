@@ -10,10 +10,11 @@
 
   const TESTS = {
     'translations are complete and placeholders match'() {
-      const n = Object.keys(I18N.LANGS).length;
-      for (const [k, v] of Object.entries(I18N.STRINGS)) {
-        eq(v.length, n, k); if (v.some(s => !s)) throw new Error(`${k} is empty`);
-        const ph = v.map(s => (s.match(/\{\{?[^}]+\}?\}/g) || []).sort().join()); if (new Set(ph).size > 1) throw new Error(`${k}: placeholders differ`);
+      const ph = s => (s.match(/\{\{?[^}]+\}?\}/g) || []).sort().join(), {en, ...rest} = I18N.STRINGS;
+      eq(Object.keys(I18N.LANGS), ['en', 'sk', 'de', 'cs', 'pl', 'hu']);
+      for (const [l, s] of Object.entries(rest)) {
+        eq(Object.keys(en).filter(k => !s[k]), [], `${l} lacks`); eq(Object.keys(s).filter(k => !en[k]), [], `${l} has extra`);
+        for (const k in en) if (k !== 'form_hint' && ph(en[k]) !== ph(s[k])) throw new Error(`${l}.${k}: placeholders differ`);
       }
     },
     'CSV: separators, quotes, blank lines'() {
@@ -84,6 +85,54 @@
       I18N.set('en');
     },
 
+    'scanner reads its own barcodes, also upside down, sideways and blurred'() {
+      const draw = (type, text, turn, unit, blur) => {
+        const {bars} = barcodeEncode(type, text), make = () => { const c = document.createElement('canvas'); c.width = c.height = 640; return c.getContext('2d'); }, ink = make(), g = make();
+        ink.translate(320, 320); ink.rotate(turn); ink.fillStyle = '#222'; bars.forEach((b, i) => b && ink.fillRect((i - bars.length / 2) * unit, -90, unit, 180));
+        g.fillStyle = '#e8e4da'; g.fillRect(0, 0, 640, 640); g.filter = `blur(${blur}px)`; g.drawImage(ink.canvas, 0, 0); return g.getImageData(0, 0, 640, 640);
+      };
+      for (const [type, text] of [['ean13', '859000000001'], ['ean13', '400638133393'], ['ean8', '7351353'], ['code128', 'INV-0042'], ['code128', '12345678'], ['code128', 'Abc 123456 x']])
+        for (const turn of [0, 0.08, Math.PI / 2, Math.PI, -Math.PI / 2]) for (const [unit, blur] of [[2, 0], [2.7, 0.8], [3.3, 1.2]])
+          eq(Scan.decode(draw(type, text, turn, unit, blur)), {format: type, text: barcodeEncode(type, text).text}, `${type} ${text} ${turn} ${unit}`);
+      const noise = new ImageData(400, 300); for (let i = 0, x = 7; i < noise.data.length; i++) { x = x * 16807 % 2147483647; noise.data[i] = x & 255; } eq(Scan.decode(noise), null);
+    },
+    'form fields come from the label'() {
+      const d = Label.cleanDoc({els: [{type: 'text', text: '{{Name}} {{n}} {{date+3}} {{Cooked:DD.MM.YYYY}}'}, {type: 'text', text: '{{Cooked+90:DD.MM.YYYY}} {{ name }}'}], series: {mode: 'form'}});
+      eq(Label.formFields(d).map(f => [f.key, f.type]), [['Name', 'text'], ['Cooked', 'date']]);
+      d.series.form = [{key: 'Name', type: 'text', value: 'Soup'}, {key: 'Cooked', type: 'date', value: '2026-01-31'}];
+      const [row] = Label.seriesRows(d.series); eq(Label.expand('{{name}} {{Cooked:DD.MM.YYYY}} {{cooked+1:DD.MM.}}', row), 'Soup 31.01.2026 01.02.');
+      d.series.form[1].value = ''; eq(Label.expand('[{{Cooked}}{{Cooked+1}}]', Label.seriesRows(d.series)[0]), '[]');
+    },
+    async 'a label survives the trip through a link'() {
+      for (const make of Object.values(TEMPLATES)) {
+        const d = Label.cleanDoc(make()), text = await Label.pack(d), back = await Label.unpack(text), bare = x => ({...x, els: x.els.map(({id, ...e}) => e)});
+        if (/[^\w-]/.test(text)) throw new Error('not safe in a link'); eq(bare(back), bare(d));
+      }
+      await rejects(Label.unpack('AAAA').catch(() => { throw new Error('bad'); }), 'bad');
+    },
+    'a big text is cut into tiles without losing or repeating anything'() {
+      const d = Label.cleanDoc({size: {len: 30, tape: 12}, els: [{type: 'poster', text: 'WWWWWW', rows: 2, cols: 3, x: 0, y: 0, w: 240, h: 96}]});
+      const ink = [1, 2, 3, 4, 5, 6].map(n => Label.render(d, {n: String(n)}).bits.reduce((a, b) => a + b, 0)); if (ink.some(v => v < 300)) throw new Error(`ink ${ink}`);
+      const one = Label.cleanDoc({size: {len: 90, tape: 12}, els: [{type: 'poster', text: 'WWWWWW', rows: 2, cols: 1, x: 0, y: 0, w: 720, h: 96}]}), all = Label.render(one, {n: '1'});
+      const part = Label.render(d, {n: '2'}); let diff = 0; for (let y = 0; y < 96; y++) for (let x = 0; x < 240; x++) if (part.bits[y * 240 + x] !== all.bits[y * 720 + 240 + x]) diff++;
+      if (diff > 60) throw new Error(`${diff} dots differ`);
+    },
+    async 'pictures: every rendering keeps the overall tone'() {
+      const c = document.createElement('canvas'); c.width = c.height = 80; const g = c.getContext('2d'); g.fillStyle = '#808080'; g.fillRect(0, 0, 80, 80); const src = c.toDataURL();
+      for (const mode of ['floyd', 'atkinson', 'bayer', 'halftone']) {
+        const d = Label.cleanDoc({els: [{type: 'image', src, mode, x: 80, y: 8, w: 80, h: 80}]}); await Label.loadImages(d); const n = Label.render(d).bits.reduce((a, b) => a + b, 0) / 6400;
+        if (n < 0.4 || n > 0.6) throw new Error(`${mode}: ${n}`);
+      }
+    },
+    'DataMatrix, contact and payment codes'() {
+      const m = dmEncode('INV-0042'); eq([m.length, m.every(r => r[0]), m.at(-1).every(Boolean)], [14, true, true]);
+      const pay = o => payText({standard: 'sk', iban: 'SK31 1200 0000 1987 4263 7541', amount: '12,50', vs: '123', note: '', payee: 'A', ...o});
+      if (!/^[0-9A-V]{90,200}$/.test(pay({}))) throw new Error(pay({}));
+      eq(pay({standard: 'cz'}), 'SPD*1.0*ACC:SK3112000000198742637541*AM:12.50*CC:CZK*RN:A*X-VS:123');
+      for (const [o, code] of [[{iban: 'SK3112000000198742637542'}, 'err_iban'], [{amount: 'x'}, 'err_amount'], [{vs: 'x'}, 'err_vs'], [{standard: 'eu', payee: ''}, 'err_payee']]) { let e; try { pay(o); } catch (x) { e = x.message; } eq(e, code); }
+      eq(contactText({name: 'Ján Novák', org: 'A; B', phone: '1', email: '', web: ''}), 'BEGIN:VCARD\nVERSION:3.0\nN:Novák;Ján\nFN:Ján Novák\nORG:A\\; B\nTEL:1\nEND:VCARD');
+    },
+
     async 'printer: identifies and keeps within flow control'() {
       const {mock, p} = await setup();
       eq([p.info.model, p.info.firmware, p.info.battery, p.info.autoOff, p.isNew, p.profile.id], ['DP-L13', 'V3.05', 80, 5, true, 'l13']);
@@ -94,6 +143,14 @@
       for (let i = 0; i < 3; i++) await p.print(1, () => label());
       await p.print(3, () => label());
       eq(offsets(mock), [0, 0, 0, 0, 0, 0]); eq(mock.prints.map(x => x.label), [0, 1, 2, 3, 4, 5]); eq(mock.maxBack, 36); eq(mock.errors, []);
+    },
+    async 'printer: a series only moves forward and is one job'() {
+      const {mock, p} = await setup(); await p.print(4, () => label());
+      eq(offsets(mock), [0, 0, 0, 0]); eq(mock.log.filter(x => /start|stop|back/.test(x)), ['start', 'stop']); eq(mock.pos, 4 * 296 + 36);
+    },
+    async 'printer: opening the cover stops a series'() {
+      const {mock, p} = await setup({speed: 1}); await rejects(p.print(5, () => label(), {onProgress: d => { if (d === 1) mock.status = 2; }}), 'err_cover');
+      if (mock.prints.length > 4) throw new Error('kept printing');
     },
     async 'printer: the tape rests pushed out for tearing'() { const {mock, p} = await setup(); await p.print(1, () => label()); eq(mock.pos, 296 + 36); },
     async 'printer: align recovers an unknown position'() {

@@ -18,17 +18,19 @@
      offset       from where "next label" (1D 0C) stops to the edge of the label
      tear         how far the tape is pushed out after a job so it can be torn off
      headToCutter tape left in front of the head once it has been torn off
+     lag          how much later a label starts when the tape is still moving from the previous one
      maxPull      hard limit for pulling back, so torn tape can never leave the roller */
   const PROFILES = [
     {id: 'l13', model: /L13/i, verified: true, start: [0x10, 0xff, 0xf1, 0x03], stop: [0x10, 0xff, 0xf1, 0x45],
-      offset: 40, tear: 36, maxTear: 56, headToCutter: 88, maxPull: 56},
+      offset: 40, lag: 35, tear: 36, maxTear: 56, headToCutter: 88, maxPull: 56},
     {id: 'aiyin', model: /^D1[12]|FICHERO/i, verified: false, start: [0x10, 0xff, 0xfe, 0x01], stop: [0x10, 0xff, 0xfe, 0x45],
-      offset: 0, tear: 0, maxTear: 0, headToCutter: 88, maxPull: 0},
+      offset: 0, lag: 0, tear: 0, maxTear: 0, headToCutter: 88, maxPull: 0},
   ];
-  const FALLBACK = {...PROFILES[0], id: 'generic', model: /./, verified: false, offset: 0, tear: 0, maxTear: 0, maxPull: 0};
+  const FALLBACK = {...PROFILES[0], id: 'generic', model: /./, verified: false, offset: 0, lag: 0, tear: 0, maxTear: 0, maxPull: 0};
 
   const STATUS = {printing: 0x01, cover: 0x02, paper: 0x04, lowBattery: 0x08, hot: 0x50, charging: 0x20};
   const CUT_MARGIN = 16; // blank tape around a label on continuous tape
+  const SETTLE = 1700; // ms the tape must rest after a job, or the next one starts `lag` dots late
 
   /** `code` is a translation key; `detail` is technical text. */
   class PrinterError extends Error {
@@ -189,6 +191,7 @@
       // Unknown tape position: assume it rests at a label edge, as the vendor app leaves it.
       this.calibration = {offset: this.profile.offset, tear: this.profile.tear, rest: this.profile.offset, ...saved};
       await this._refresh();
+      this._settled = performance.now(); // who knows when it last moved
     }
 
     async _status() {
@@ -231,6 +234,12 @@
       await this._idle();
     }
 
+    async _raster(data) {
+      const rows = data.length / ROW_BYTES;
+      await this._write([0x1d, 0x76, 0x30, 0, ROW_BYTES, 0, rows & 255, rows >> 8]);
+      await this._write(data);
+    }
+
     async _nextLabel() {
       if (!(await this._query([0x1d, 0x0c], 20000)).length) throw new PrinterError('err_no_gap');
     }
@@ -253,6 +262,7 @@
         await this._nextLabel();
         await this._feed(offset + tear);
         this._park(offset + tear);
+        this._settled = performance.now();
       });
     }
 
@@ -272,29 +282,44 @@
     print(count, raster, {density = 1, gap = true, onProgress, signal} = {}) {
       return this._job(async () => {
         this._assertReady(await this._status());
+        const {offset, tear, rest} = this.calibration, p = this.profile, shift = gap ? offset - rest : -p.tear;
+        await sleep(this._settled + SETTLE - performance.now());
+        await this._feed(shift);
+        if (shift > 0) await sleep(SETTLE);
         await this._query([0x10, 0xff, 0x10, 0x00, density]);
-        const {offset, tear, rest} = this.calibration, p = this.profile;
-        await this._feed(gap ? offset - rest : -p.tear);
+        const start = [...p.start, ...new Array(12).fill(0)];
         let done = 0;
-        while (done < count && !signal?.aborted) {
-          onProgress?.(done, count);
-          const data = raster(done), rows = data.length / ROW_BYTES;
-          if (!Number.isInteger(rows) || rows < 1 || rows > MAX_ROWS) throw new PrinterError('err_size');
-          await this._write([...p.start, ...new Array(12).fill(0)]);
-          await this._write([0x1d, 0x76, 0x30, 0, ROW_BYTES, 0, rows & 255, rows >> 8]);
-          await this._write(data);
-          done++;
-          const last = done === count || signal?.aborted;
-          if (gap) await this._nextLabel();
-          const out = gap ? offset + (last ? tear : 0) : CUT_MARGIN + (last ? p.headToCutter : CUT_MARGIN);
-          if (out) await this._write([0x1b, 0x4a, out]);
-          await this._write(p.stop);
-          const s = await this._idle(60000);
-          if (gap) this._park(offset + (last ? tear : 0));
-          this._assertReady(s);
-        }
-        // Cancelled while the last label was running: push the tape out for tearing.
-        if (gap && done && this.calibration.rest === offset && tear) { await this._feed(tear); this._park(offset + tear); }
+        try {
+          // The whole series is one job and the tape only moves forward. Commands are queued ahead
+          // of the head, because the tape must not stand still between two labels (see `lag`).
+          while (done < count && !signal?.aborted) {
+            onProgress?.(done, count);
+            const data = raster(done), rows = data.length / ROW_BYTES;
+            if (!Number.isInteger(rows) || rows < 1 || rows > MAX_ROWS) throw new PrinterError('err_size');
+            if (!done) await this._write(start);
+            else if (gap && offset < p.lag) { // too little room to make up for the lag: let the tape rest instead
+              await this._write([0x1b, 0x4a, offset]); await this._write(p.stop);
+              this._assertReady(await this._idle(60000)); await sleep(SETTLE); await this._write(start);
+            } else if (gap) { if (offset > p.lag) await this._write([0x1b, 0x4a, offset - p.lag]); }
+            else await this._raster(new Uint8Array(2 * CUT_MARGIN * ROW_BYTES));
+            if (!done && gap) this._park(offset);
+            await this._raster(data);
+            done++;
+            if (done < count && !signal?.aborted) {
+              if (gap && offset < p.lag) await this._nextLabel();
+              else if (gap) await this._write([0x1d, 0x0c]);
+              await this._write([0x10, 0xff, 0x40]); // the answer is looked at while printing goes on
+              for (const r of this._replies.splice(0)) if (r.length === 1 && r[0] !== 0xaa) this._assertReady(r[0]);
+            } else if (gap) await this._nextLabel();
+          }
+          if (done) {
+            await this._write([0x1b, 0x4a, gap ? offset + tear : CUT_MARGIN + p.headToCutter]);
+            await this._write(p.stop);
+            const s = await this._idle(60000);
+            if (gap) this._park(offset + tear);
+            this._assertReady(s);
+          }
+        } finally { this._settled = performance.now(); }
         onProgress?.(done, count);
         await this._refresh();
         return done;

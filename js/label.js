@@ -15,13 +15,17 @@
   const TYPES = {
     text: e => ({text: str(e.text), font: str(e.font, 'Arial', 80), bold: e.bold ?? true, italic: !!e.italic, fit: e.fit ?? true, wrap: !!e.wrap,
       size: num(e.size, 6, 400, 40), align: pick(e.align, ['center', 'left', 'right']), spacing: num(e.spacing, -5, 40, 0), leading: num(e.leading, 0.7, 2.5, 1.1), invert: !!e.invert}),
-    qr: e => ({kind: pick(e.kind, ['text', 'wifi']), data: str(e.data, 'https://', 600), ssid: str(e.ssid, '', 64), pass: str(e.pass, '', 64),
-      auth: pick(e.auth, ['WPA', 'WEP', 'nopass']), ecc: pick(e.ecc, ['M', 'L', 'Q', 'H'])}),
+    qr: e => ({symbol: pick(e.symbol, ['qr', 'dm']), kind: pick(e.kind, ['text', 'wifi', 'vcard', 'pay']), data: str(e.data, 'https://', 600), ssid: str(e.ssid, '', 64), pass: str(e.pass, '', 64),
+      auth: pick(e.auth, ['WPA', 'WEP', 'nopass']), ecc: pick(e.ecc, ['M', 'L', 'Q', 'H']),
+      name: str(e.name, '', 80), org: str(e.org, '', 80), phone: str(e.phone, '', 40), email: str(e.email, '', 80), web: str(e.web, '', 120),
+      standard: pick(e.standard, ['sk', 'eu', 'cz']), iban: str(e.iban, '', 60), amount: str(e.amount, '', 40), vs: str(e.vs, '', 40), note: str(e.note, '', 140), payee: str(e.payee, '', 70)}),
     barcode: e => ({format: pick(e.format, ['code128', 'ean13', 'ean8']), data: str(e.data, '12345678', 80), caption: e.caption ?? true}),
-    image: e => ({src: /^data:image\/(png|jpeg|webp|gif);base64,[\w+/=]+$/.test(e.src) ? e.src : '', mode: pick(e.mode, ['floyd', 'atkinson', 'threshold']),
-      light: num(e.light, -100, 100, 0), contrast: num(e.contrast, -100, 100, 0), invert: !!e.invert}),
+    image: e => ({src: /^data:image\/(png|jpeg|webp|gif);base64,[\w+/=]+$/.test(e.src) ? e.src : '', mode: pick(e.mode, ['floyd', 'atkinson', 'threshold', 'bayer', 'halftone']),
+      sharp: num(e.sharp, 0, 100, 0), auto: !!e.auto, light: num(e.light, -100, 100, 0), contrast: num(e.contrast, -100, 100, 0), invert: !!e.invert}),
     icon: e => ({name: ICONS[e.name] ? e.name : 'star', weight: num(e.weight, 0.5, 5, 2), invert: !!e.invert}),
     shape: e => ({kind: pick(e.kind, ['rect', 'ellipse', 'line']), stroke: num(e.stroke, 1, 40, 2), radius: num(e.radius, 0, 48, 0), fill: !!e.fill, dash: !!e.dash}),
+    // One text spread over rows x cols labels; the label number says which tile this is.
+    poster: e => ({text: str(e.text), font: str(e.font, 'Arial', 80), bold: e.bold ?? true, italic: !!e.italic, rows: Math.round(num(e.rows, 1, 12, 1)), cols: Math.round(num(e.cols, 1, 30, 3))}),
   };
   const cleanElement = e => ({
     id: uid(), type: e.type, x: num(e.x, -2400, 2400, 0), y: num(e.y, -400, 400, 0), w: num(e.w, 1, 2400, 40), h: num(e.h, 1, 2400, 40), rot: num(e.rot, -360, 360, 0),
@@ -32,9 +36,10 @@
     const size = d.size || {}, series = d.series || {};
     return {
       v: 1, name: str(d.name, '', 80),
-      size: {len: num(size.len, 10, 300, 30), tape: num(size.tape, 12, 30, 15), media: pick(size.media, ['gap', 'cont']), auto: size.auto ?? true, turn: !!size.turn, mirror: !!size.mirror},
-      series: {mode: pick(series.mode, ['off', 'count', 'data']), start: Math.round(num(series.start, -1e9, 1e9, 1)), step: Math.round(num(series.step, -1e6, 1e6, 1)),
-        count: Math.round(num(series.count, 1, 999, 10)), csv: str(series.csv, '', 2e6), header: series.header ?? true,
+      size: {len: num(size.len, 10, 300, 30), tape: num(size.tape, 12, 30, 14), media: pick(size.media, ['gap', 'cont']), auto: size.auto ?? true, turn: !!size.turn, mirror: !!size.mirror},
+      series: {mode: pick(series.mode, ['off', 'count', 'data', 'form']), start: Math.round(num(series.start, -1e9, 1e9, 1)), step: Math.round(num(series.step, -1e6, 1e6, 1)),
+        count: Math.round(num(series.count, 1, 999, 10)), csv: str(series.csv, '', 2e6), header: series.header ?? true, keep: !!series.keep,
+        form: (Array.isArray(series.form) ? series.form : []).filter(f => f && typeof f.key === 'string').slice(0, 40).map(f => ({key: str(f.key, '', 80), type: pick(f.type, ['text', 'number', 'date', 'list']), value: str(f.value, '', 600), list: str(f.list, '', 2000)})),
         skip: (Array.isArray(series.skip) ? series.skip : []).filter(Number.isInteger).slice(0, 6000), copies: str(series.copies, '', 200)},
       els: (Array.isArray(d.els) ? d.els : []).filter(e => e && TYPES[e.type]).slice(0, 200).map(cleanElement),
     };
@@ -42,7 +47,7 @@
 
   // ---- series and placeholders
 
-  const COPIES = Symbol('copies');
+  const COPIES = Symbol('copies'), DATES = Symbol('dates');
   const letters = n => { let s = ''; for (; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };
 
   let parsed = {csv: null};
@@ -70,7 +75,27 @@
         return {n: String(i + 1), ...Object.fromEntries(names.map((h, k) => [h.toLowerCase(), r[k] ?? ''])), [COPIES]: off.has(i) ? 0 : num(c, 0, 99, 1)};
       }).filter(r => r[COPIES]);
     }
+    if (mode === 'form') {
+      const row = {n: '1', [COPIES]: 1, [DATES]: {}};
+      for (const {key, type, value} of series.form) {
+        const k = key.toLowerCase(), d = type === 'date' && /^\d{4}-\d\d-\d\d$/.test(value) ? new Date(value + 'T12:00') : null;
+        if (d && !isNaN(d)) row[DATES][k] = d; else row[k] = value;
+      }
+      return [row];
+    }
     return [{n: '1', [COPIES]: 1}];
+  }
+
+  /** The {{names}} used on the label that the app does not fill in itself, with their saved settings. */
+  function formFields(doc) {
+    const found = new Map();
+    for (const e of doc.els) for (const [k, v] of Object.entries(e)) if (typeof v === 'string' && k !== 'src') for (const [, key] of v.matchAll(/\{\{\s*([^{}:]+?)\s*(?::[^{}]*)?\}\}/g)) {
+      if (/^(n|(date|time)\s*([+-]\s*\d+)?)$/i.test(key)) continue;
+      const old = f => doc.series.form.find(x => x.key.toLowerCase() === f.toLowerCase()), base = key.replace(/\s*[+-]\s*\d+$/, ''), isDate = base !== key && !old(key);
+      const name = isDate ? base : key, id = name.toLowerCase(), had = found.get(id);
+      if (!had || (isDate && had.type !== 'date' && !old(name))) found.set(id, old(name) || {key: name, type: isDate ? 'date' : 'text', value: '', list: ''});
+    }
+    return [...found.values()];
   }
   const copiesOf = row => row[COPIES] ?? 1;
 
@@ -78,14 +103,14 @@
   /** {{n}}, {{n:000}}, {{n:A}}, {{date}}, {{date+30}}, {{date:DD.MM.YYYY}}, {{time}}, {{column}} */
   function expand(text, row, now = new Date()) {
     return text.replace(/\{\{\s*([^{}:]+?)\s*(?::([^{}]*))?\}\}/g, (all, key, fmt) => {
-      const k = key.toLowerCase(), date = /^(date|time)\s*([+-]\s*\d+)?$/.exec(k);
+      const k = key.toLowerCase(), date = /^(.+?)\s*([+-]\s*\d+)?$/.exec(k), base = row[DATES]?.[date[1]];
       if (Object.hasOwn(row, k)) {
         const f = fmt?.trim();
         if (f && /^a$/i.test(f) && /^\d+$/.test(row[k])) return f === 'a' ? letters(+row[k]).toLowerCase() : letters(+row[k]);
         return f ? pad(row[k], f.length) : row[k];
       }
-      if (!date) return all;
-      const d = new Date(now); if (date[2]) d.setDate(d.getDate() + Number(date[2].replace(/\s/g, '')));
+      if (!base && date[1] !== 'date' && date[1] !== 'time') return date[2] && row[DATES] && Object.hasOwn(row, date[1]) ? '' : all; // a date not filled in yet
+      const d = new Date(base || now); if (date[2]) d.setDate(d.getDate() + Number(date[2].replace(/\s/g, '')));
       const p = {YYYY: d.getFullYear(), YY: String(d.getFullYear()).slice(2), MM: pad(String(d.getMonth() + 1), 2), DD: pad(String(d.getDate()), 2), HH: pad(String(d.getHours()), 2), mm: pad(String(d.getMinutes()), 2)};
       if (fmt) return fmt.replace(/YYYY|YY|MM|DD|HH|mm/g, t => p[t]);
       return date[1] === 'time' ? `${p.HH}:${p.mm}` : d.toLocaleDateString(document.documentElement.lang);
@@ -93,7 +118,10 @@
   }
 
   const wifiEscape = s => s.replace(/([\;,":])/g, '\\$1');
-  const qrText = (e, row) => e.kind === 'wifi'
+  const filled = (e, row, keys) => Object.fromEntries(keys.map(k => [k, expand(e[k], row)]));
+  const qrText = (e, row) => e.kind === 'vcard' ? contactText(filled(e, row, ['name', 'org', 'phone', 'email', 'web']))
+    : e.kind === 'pay' ? payText({standard: e.standard, ...filled(e, row, ['iban', 'amount', 'vs', 'note', 'payee'])})
+    : e.kind === 'wifi'
     ? `WIFI:T:${e.auth};S:${wifiEscape(expand(e.ssid, row))};${e.auth === 'nopass' ? '' : `P:${wifiEscape(expand(e.pass, row))};`};`
     : expand(e.data, row);
 
@@ -129,7 +157,7 @@
   function fitText(e, text) {
     const inset = e.invert ? 3 : 0, box = {...e, w: e.w - 2 * inset, h: e.h - 2 * inset};
     if (!e.fit) return layoutText(box, text, e.size);
-    let lo = 5, hi = 400;
+    let lo = 5, hi = 1500;
     while (lo < hi) { const mid = (lo + hi + 1) >> 1, l = layoutText(box, text, mid); l.height <= box.h && l.width <= box.w ? lo = mid : hi = mid - 1; }
     return layoutText(box, text, lo);
   }
@@ -148,7 +176,7 @@
       if (l.height > e.h + 2 || l.width > e.w + 2) return 'warn_text';
     },
     qr(g, e, row) {
-      const m = qrEncode(qrText(e, row), e.ecc), n = m.length, s = Math.floor(Math.min(e.w, e.h) / n);
+      const text = qrText(e, row), m = e.symbol === 'dm' ? dmEncode(text) : qrEncode(text, e.ecc), n = m.length, s = Math.floor(Math.min(e.w, e.h) / n);
       if (s < 1) throw new Error('err_qr_small');
       const o = -Math.floor(n * s / 2);
       m.forEach((r, y) => r.forEach((d, x) => d && g.fillRect(o + x * s, o + y * s, s, s)));
@@ -182,6 +210,16 @@
     },
   };
 
+  /** The part of a big text that belongs on label number row.n. Printed tiles leave the edges of the
+      label blank, and the same strip is left out of the text, so the letters line up once stuck side by side. */
+  function paintPoster(g, e, row, W, doc) {
+    const n = Math.max(1, +row.n || 1) - 1, col = n % e.cols, line = Math.floor(n / e.cols) % e.rows, pitch = Math.max(H, Math.round(doc.size.tape * DPMM));
+    const w = W * e.cols, h = pitch * (e.rows - 1) + H, text = expand(e.text, row); if (!text.trim()) return;
+    const box = {...e, w: w - 12, h: h - 8, fit: true, wrap: false, spacing: 0, leading: 1.05}, l = fitText(box, text);
+    setFont(g, box, l.size); g.textBaseline = 'alphabetic'; g.textAlign = 'center';
+    l.lines.forEach((s, i) => g.fillText(s, w / 2 - col * W, (h - l.height) / 2 + l.up + i * l.step - line * pitch));
+  }
+
   const images = new Map(); // data URL -> ImageBitmap once decoded
   async function loadImages(doc) {
     let fresh = false;
@@ -196,19 +234,31 @@
   const DIFFUSE = {
     floyd: [[1, 0, 7 / 16], [-1, 1, 3 / 16], [0, 1, 5 / 16], [1, 1, 1 / 16]],
     atkinson: [[1, 0], [2, 0], [-1, 1], [0, 1], [1, 1], [0, 2]].map(([x, y]) => [x, y, 1 / 8]),
-    threshold: [],
+    threshold: [], bayer: [], halftone: [],
+  };
+  const tile = (n, rank) => { const order = Array.from({length: n * n}, (_, i) => i).sort((a, b) => rank(a) - rank(b)), m = []; order.forEach((i, k) => { m[i] = (k + 0.5) * 255 / (n * n); }); return (x, y) => m[(y % n) * n + x % n]; };
+  const SCREEN = {
+    bayer: tile(4, i => [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5][i]),
+    halftone: tile(6, i => -Math.hypot(i % 6 - 2.6, Math.floor(i / 6) - 2.4)), // dots grow from the middle
   };
   function paintImage(bits, W, g, e) {
     const img = images.get(e.src); if (!img) return;
     g.imageSmoothingQuality = 'high'; g.drawImage(img, -e.w / 2, -e.h / 2, e.w, e.h);
-    const px = g.getImageData(0, 0, W, H).data, v = new Float32Array(W * H), c = (100 + e.contrast) / 100, gain = c * c;
+    const px = g.getImageData(0, 0, W, H).data, v = new Float32Array(W * H), gray = new Float32Array(W * H), c = (100 + e.contrast) / 100, gain = c * c;
+    const tones = [];
+    for (let i = 0; i < v.length; i++) { gray[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2]; if (px[i * 4 + 3] > 250) tones.push(gray[i]); }
+    tones.sort((a, b) => a - b);
+    const low = e.auto && tones.length ? tones[Math.floor(tones.length * 0.02)] : 0, high = e.auto && tones.length ? tones[Math.floor(tones.length * 0.98)] : 255, stretch = 255 / Math.max(20, high - low);
+    const solid = i => px[i * 4 + 3] > 250;
     for (let i = 0; i < v.length; i++) {
-      const a = px[i * 4 + 3] / 255; let y = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
+      const a = px[i * 4 + 3] / 255, x = i % W; let y = gray[i];
+      if (e.sharp && x && x < W - 1 && i >= W && i < v.length - W && solid(i - 1) && solid(i + 1) && solid(i - W) && solid(i + W)) y += (4 * y - gray[i - 1] - gray[i + 1] - gray[i - W] - gray[i + W]) * e.sharp / 100;
+      if (e.auto) y = (y - low) * stretch;
       y = (y - 128) * gain + 128 + e.light * 1.28; if (e.invert) y = 255 - y;
       v[i] = a < 0.02 ? 255 : Math.min(255, Math.max(0, y)) * a + 255 * (1 - a);
     }
     for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
-      const on = v[i] < 128; if (on) bits[i] = 1;
+      const on = v[i] < (v[i] < 255 && SCREEN[e.mode] ? SCREEN[e.mode](x, y) : 128); if (on) bits[i] = 1;
       const err = v[i] - (on ? 0 : 255);
       if (err) for (const [dx, dy, k] of DIFFUSE[e.mode]) if (x + dx >= 0 && x + dx < W && y + dy < H) v[i + dx + dy * W] += err * k;
     }
@@ -233,10 +283,12 @@
     for (const e of doc.els) {
       const g = makeCanvas(W, H);
       g.fillStyle = g.strokeStyle = '#000';
+      if (e.type === 'poster') paintPoster(g, e, row, W, doc); else {
       g.translate(e.x + e.w / 2, e.y + e.h / 2); g.rotate(e.rot * Math.PI / 180);
       if (e.type === 'image') { paintImage(bits, W, g, e); continue; }
       try { const w = PAINT[e.type](g, e, row); if (w) warnings.set(e.id, w); }
       catch (err) { warnings.set(e.id, err.message); continue; }
+      }
       const px = g.getImageData(0, 0, W, H).data;
       for (let i = 0; i < bits.length; i++) if (px[i * 4 + 3] >= 128) bits[i] = px[i * 4] < 128 ? 1 : 0;
     }
@@ -275,5 +327,24 @@
     return {W, bits: Uint8Array.from({length: W * H}, (_, i) => px[i * 4 + 3] >= 128 ? 1 : 0)};
   }
 
-  window.Label = {FONTS, cleanDoc, cleanElement, seriesRows, copiesOf, table, expand, qrText, render, toRaster, toCanvas, testLabel, loadImages, bounds, labelWidth, fitText, uid};
+  // ---- a whole label in a link
+
+  const lean = (o, base) => Object.fromEntries(Object.entries(o).filter(([k, v]) => k !== 'id' && JSON.stringify(v) !== JSON.stringify(base[k])));
+  const through = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+  /** Compressed text for the address bar. Everything that has its default value is left out. */
+  async function pack(doc) {
+    const base = cleanDoc({}), d = {name: doc.name, size: lean(doc.size, base.size), series: lean(doc.series, base.series), els: doc.els.map(e => ({type: e.type, ...lean(e, cleanElement({type: e.type}))}))};
+    const b = await through(new TextEncoder().encode(JSON.stringify(d)), new CompressionStream('deflate-raw'));
+    let s = ''; for (const x of b) s += String.fromCharCode(x);
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  async function unpack(text) {
+    const b = Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)), reader = new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+    const parts = []; let size = 0;
+    for (;;) { const {done, value} = await reader.read(); if (done) break; if ((size += value.length) > 5e6) throw new Error('too big'); parts.push(value); }
+    const d = JSON.parse(await new Blob(parts).text()); if (!Array.isArray(d?.els)) throw new Error('not a label');
+    return cleanDoc(d);
+  }
+
+  window.Label = {pack, unpack, formFields, FONTS, cleanDoc, cleanElement, seriesRows, copiesOf, table, expand, qrText, render, toRaster, toCanvas, testLabel, loadImages, bounds, labelWidth, fitText, uid};
 })();
