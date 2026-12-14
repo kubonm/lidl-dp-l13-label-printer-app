@@ -1,0 +1,17 @@
+{
+  "name": "LIDL Label Maker",
+  "short_name": "Label Maker",
+  "description": "Design and print Bluetooth labels in the browser.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#14594a",
+  "theme_color": "#14594a",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

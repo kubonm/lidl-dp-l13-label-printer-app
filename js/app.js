@@ -1,0 +1,658 @@
+/* Editor UI. */
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+  /** h('button.cls', {onclick, title}, child, ...) */
+  function h(tag, props = {}, ...kids) {
+    const [name, ...cls] = tag.split('.'), el = document.createElement(name);
+    if (cls.length) el.className = cls.join(' ');
+    for (const [k, v] of Object.entries(props)) {
+      if (v == null) continue;
+      if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else if (k.startsWith('aria') || k === 'role' || k === 'list') el.setAttribute(k.replace('aria', 'aria-'), v);
+      else if (k === 'style') Object.assign(el.style, v);
+      else el[k] = v;
+    }
+    el.append(...kids.flat().filter(k => k != null && k !== false));
+    return el;
+  }
+
+  const UI = {
+    undo: 'M8 5L3.5 9.5 8 14M4 9.5h10a6 6 0 0 1 0 12h-3', redo: 'M16 5l4.5 4.5L16 14M20 9.5H10a6 6 0 0 0 0 12h3',
+    labels: 'M3 5h18v5.5H3zM3 14h18v5.5H3zM7 7.8h7M7 16.8h4', help: 'M9 9a3 3 0 1 1 4.5 2.6c-1 .6-1.5 1.2-1.5 2.4M12 17.5v.3M12 2.5a9.5 9.5 0 1 0 .01 0z',
+    table: 'M3 4h18v16H3zM3 9.5h18M3 14.7h18M9.5 4v16', text: 'M4 7V4h16v3M12 4v16M8.5 20h7', qr: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM6.5 6.5v.01M17.5 6.5v.01M6.5 17.5v.01M14 14h3v3M21 14v3.5M14 21h3M21 21h-.5',
+    barcode: 'M3 5v14M6.5 5v14M9 5v14M13 5v14M15.5 5v14M19 5v14M21 5v14', image: 'M3 4h18v16H3zM3 16l5-5 5 5 3-3 5 5M15.5 8.5v.01',
+    icon: 'M12 3l2.7 5.7 6.3.8-4.6 4.3 1.2 6.2L12 17l-5.6 3 1.2-6.2L3 9.5l6.3-.8z', shape: 'M3 3h11v11H3zM15 9.5a6 6 0 1 1-5.5 5.5',
+    duplicate: 'M8 8h13v13H8zM16 8V3H3v13h5', del: 'M4 6h16M9 6V3.5h6V6M6 6l1 14.5h10L18 6', front: 'M12 20V5M6 11l6-6 6 6', back: 'M12 4v15M6 13l6 6 6-6',
+    rotate: 'M20 4v5.5h-5.5M19.5 9.5A8 8 0 1 0 20 14', center_h: 'M12 3v18M5 8h14v8H5z', center_v: 'M3 12h18M8 5h8v14H8z', fill_label: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
+    left: 'M4 6h16M4 12h10M4 18h13', center: 'M4 6h16M7 12h10M5.5 18h13', right: 'M4 6h16M10 12h10M7 18h13', prev: 'M15 5l-7 7 7 7', next: 'M9 5l7 7-7 7', close: 'M6 6l12 12M18 6L6 18',
+  };
+  function svg(d, filled) {
+    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'i'); s.setAttribute('aria-hidden', 'true');
+    for (const [path, fill] of [[d, false], [filled, true]]) if (path) {
+      const p = document.createElementNS(s.namespaceURI, 'path'); p.setAttribute('d', path); if (fill) { p.setAttribute('fill', 'currentColor'); p.setAttribute('stroke', 'none'); } s.append(p);
+    }
+    return s;
+  }
+  const icBtn = (key, onclick, disabled) => h('button.ic', {onclick, title: t(key), ariaLabel: t(key), disabled}, svg(UI[key]));
+
+  // ---- storage
+  const store = {
+    get(k, def) { try { return JSON.parse(localStorage.getItem('stitkovacka.' + k)) ?? def; } catch { return def; } },
+    set(k, v) { try { localStorage.setItem('stitkovacka.' + k, JSON.stringify(v)); return true; } catch { return false; } },
+  };
+  const prefs = {lang: null, density: 1, insertAs: 'text', ...store.get('prefs', {})};
+  const savePrefs = () => store.set('prefs', prefs);
+
+  // ---- state
+  I18N.set(prefs.lang || I18N.detect());
+  let doc = Label.cleanDoc(store.get('doc', null) || TEMPLATES.tpl_two());
+  let selId = null, tab = 'label', rowIndex = 0, rows = [], out = null, px = 4, guides = [];
+  const sel = () => doc.els.find(e => e.id === selId);
+  const printer = new LabelPrinter({
+    load: name => store.get('printer.' + name, null),
+    save: (name, c) => store.set('printer.' + name, c),
+  });
+
+  // ---- history: JSON snapshots
+  let past = [], future = [], snapshot = JSON.stringify(doc), storageWarned = false;
+  function commit() {
+    const now = JSON.stringify(doc);
+    if (now === snapshot) return;
+    past.push(snapshot); if (past.length > 100) past.shift();
+    for (let size = past.reduce((a, x) => a + x.length, 0); size > 3e7 && past.length > 1;) size -= past.shift().length; // big tables
+    future = []; snapshot = now; persist(); historyButtons();
+  }
+  function persist() {
+    if (!store.set('doc', doc) && !storageWarned) { storageWarned = true; toast(t('err_storage'), {bad: true}); }
+  }
+  function travel(from, to) {
+    commit(); if (!from.length) return;
+    to.push(snapshot); snapshot = from.pop(); doc = JSON.parse(snapshot);
+    if (!sel()) selId = null;
+    persist(); historyButtons(); refresh();
+  }
+  const undo = () => { commit(); travel(past, future); }, redo = () => travel(future, past);
+  const historyButtons = () => { $('undo').disabled = !past.length; $('redo').disabled = !future.length; };
+  function openDoc(d) { commit(); doc = Label.cleanDoc(d); selId = null; rowIndex = 0; tab = 'label'; commit(); refresh(); }
+
+  // ---- toasts (popover = top layer, so they also show above dialogs)
+  $('toasts').popover = 'manual';
+  function toast(msg, {bad, action, label, ms = bad ? 8000 : 4500} = {}) {
+    const box = $('toasts'), el = h('div.toast' + (bad ? '.bad' : ''), {}, h('span', {}, msg));
+    const close = () => { el.remove(); if (!box.children.length && box.matches(':popover-open')) box.hidePopover(); };
+    if (action) el.append(h('button.act', {onclick: () => { close(); action(); }}, label));
+    el.append(h('button', {onclick: close, ariaLabel: t('close')}, '✕'));
+    while (box.children.length > 2) box.firstChild.remove();
+    box.append(el); if (box.matches(':popover-open')) box.hidePopover(); box.showPopover();
+    setTimeout(close, action ? 20000 : ms);
+    return close;
+  }
+  function fail(e) {
+    console.error(e);
+    const code = e instanceof PrinterError ? e.code : 'err_bluetooth';
+    // The chooser needs a fresh click, so retries go through a button.
+    const retry = {err_cancelled: ['all', 'show_all'], err_connect: ['choose', 'choose_again'], err_not_connected: ['choose', 'connect']}[code];
+    toast(t(code), {bad: code !== 'err_cancelled', ...(retry && {action: () => connect(retry[0]), label: t(retry[1])})});
+  }
+
+  // ---- drawing the stage
+  let queued = false;
+  const draw = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; paint(); }); } };
+  const refresh = () => { buildPanel(); $('docName').value = doc.name; draw(); };
+
+  function paint() {
+    rows = Label.seriesRows(doc.series); rowIndex = clamp(rowIndex, 0, Math.max(0, rows.length - 1));
+    out = Label.render(doc, rows[rowIndex]);
+    Label.toCanvas(out, $('canvas'));
+    Label.loadImages(doc).then(fresh => fresh && draw());
+
+    const tape = doc.size.tape * DPMM, box = $('scroller'), W = out.W;
+    px = clamp(Math.min((box.clientWidth - 90) / W, (box.clientHeight - 84) / tape), 1.2, 5.5);
+    const matW = Math.max(box.clientWidth, W * px + 90), left = Math.round((matW - W * px) / 2), top = Math.round((box.clientHeight - tape * px) / 2) + 6;
+    const mat = $('mat').style;
+    mat.width = matW + 'px';
+    for (const [k, v] of [['--mm', DPMM * px], ['--cm', DPMM * 10 * px], ['--ox', left], ['--oy', top]]) mat.setProperty(k, v + 'px');
+    const head = (tape - HEAD) / 2 * px, gap = doc.size.media === 'gap', radius = gap ? 1.5 * DPMM * px : 0;
+    const put = (el, s) => { for (const k in s) el.style[k] = typeof s[k] === 'number' ? s[k] + 'px' : s[k]; };
+    put($('liner'), {top, height: tape * px});
+    put($('label'), {left, top, width: W * px, height: tape * px, borderRadius: radius});
+    for (const el of [$('canvas'), $('safe'), $('overlay')]) put(el, {top: head, height: HEAD * px, ...(el.id !== 'safe' && {width: W * px})});
+    const pitch = (W + 7 * DPMM) * px;
+    [...$('liner').children].forEach((g, i) => { g.hidden = !gap; put(g, {left: left + (i ? pitch : -pitch), width: W * px, borderRadius: radius}); });
+    $('rule').replaceChildren(...Array.from({length: Math.floor(W / 80) + 1}, (_, i) => h('span', {style: {left: left + i * 80 * px + 'px', top: top - 24 + 'px'}}, String(i * 10))));
+    $('sizeInfo').textContent = `${+(W / DPMM).toFixed(1)} × ${doc.size.tape} mm`;
+    $('pager').hidden = rows.length < 2;
+    $('rowInfo').textContent = `${rows.length && rowIndex + 1} / ${rows.length}`;
+    $('prevRow').disabled = !rowIndex; $('nextRow').disabled = rowIndex >= rows.length - 1;
+    overlay(); warning(); printButton();
+  }
+
+  const GRIPS = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]];
+  const keepsRatio = e => e.type === 'image' || e.type === 'icon' || e.type === 'qr';
+  let hoverId = null;
+  function overlay() {
+    const kids = [];
+    for (const e of doc.els) {
+      const on = e.id === selId, bad = out.warnings.get(e.id)?.startsWith('err_');
+      if (!on && !bad && e.id !== hoverId) continue;
+      const el = h('div.hit' + (on ? '.sel' : '.hover') + (bad ? '.bad' : ''), {style: {left: e.x * px + 'px', top: e.y * px + 'px', width: e.w * px + 'px', height: e.h * px + 'px', rotate: e.rot + 'deg'}});
+      if (on) for (const [gx, gy] of GRIPS) {
+        if (keepsRatio(e) && !(gx && gy)) continue;
+        if (e.type === 'shape' && e.kind === 'line' && gy) continue;
+        if ((!gx && e.w * px < 46) || (!gy && e.h * px < 46 && !(e.type === 'shape' && e.kind === 'line'))) continue;
+        const angle = (Math.atan2(gy, gx) * 180 / Math.PI + e.rot + 360) % 180, cursor = ['ew', 'nwse', 'ns', 'nesw'][Math.round(angle / 45) % 4] + '-resize';
+        el.append(h('div.grip', {style: {left: (gx + 1) * 50 + '%', top: (gy + 1) * 50 + '%', cursor}, onpointerdown: ev => startResize(ev, e, gx, gy)}));
+      }
+      kids.push(el);
+    }
+    for (const g of guides) kids.push(h('div.guide', {style: g.x != null ? {left: g.x * px + 'px', top: '-12px', bottom: '-12px', width: '1px'} : {top: g.y * px + 'px', left: '-12px', right: '-12px', height: '1px'}}));
+    $('overlay').replaceChildren(...kids);
+  }
+
+  // ---- pointer editing
+  const rad = e => e.rot * Math.PI / 180;
+  const turn = (x, y, a) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
+  function toDots(ev) { const r = $('overlay').getBoundingClientRect(); return [(ev.clientX - r.left) / px, (ev.clientY - r.top) / px]; }
+  function hitTest(x, y) {
+    const slack = 5 / px;
+    for (const e of [...doc.els].reverse()) {
+      const [dx, dy] = turn(x - e.x - e.w / 2, y - e.y - e.h / 2, -rad(e));
+      if (Math.abs(dx) <= Math.max(e.w / 2, 8) + slack && Math.abs(dy) <= Math.max(e.h / 2, 4) + slack) return e;
+    }
+  }
+  function drag(ev, move) {
+    ev.preventDefault(); ev.stopPropagation();
+    const target = $('label'), id = ev.pointerId; target.setPointerCapture(id);
+    const end = () => { target.removeEventListener('pointermove', onMove); target.removeEventListener('pointerup', end); target.removeEventListener('pointercancel', end); guides = []; commit(); syncPosition(); draw(); };
+    const onMove = e => { if (e.pointerId === id) { move(e); syncPosition(); draw(); } };
+    target.addEventListener('pointermove', onMove); target.addEventListener('pointerup', end); target.addEventListener('pointercancel', end);
+  }
+
+  $('label').addEventListener('pointerdown', ev => {
+    if (ev.button) return;
+    const [x0, y0] = toDots(ev), e = hitTest(x0, y0);
+    document.activeElement?.blur?.();
+    if (!e) return select(null);
+    if (e.id !== selId) select(e.id);
+    const start = {x: e.x, y: e.y}, others = doc.els.filter(o => o !== e).map(Label.bounds);
+    const fixedWidth = doc.size.media === 'gap' || !doc.size.auto;
+    const snapX = [4, ...(fixedWidth ? [out.W / 2, out.W - 4] : []), ...others.flatMap(b => [b.l, b.cx, b.r])];
+    const snapY = [0, HEAD / 2, HEAD, ...others.flatMap(b => [b.t, b.cy, b.b])];
+    drag(ev, m => {
+      const [x, y] = toDots(m);
+      e.x = start.x + x - x0; e.y = start.y + y - y0;
+      if (Math.hypot(x - x0, y - y0) * px < 4) { Object.assign(e, start); return; }
+      guides = [];
+      if (!m.altKey) {
+        const b = Label.bounds(e), snap = (lines, points) => {
+          let best = null;
+          for (const l of lines) for (const p of points) { const d = l - p; if (Math.abs(d) * px < 7 && (!best || Math.abs(d) < Math.abs(best.d))) best = {d, l}; }
+          return best;
+        };
+        const sx = snap(snapX, [b.l, b.cx, b.r]), sy = snap(snapY, [b.t, b.cy, b.b]);
+        if (sx) { e.x += sx.d; guides.push({x: sx.l}); } if (sy) { e.y += sy.d; guides.push({y: sy.l}); }
+      }
+      e.x = Math.round(e.x); e.y = Math.round(e.y);
+    });
+  });
+  $('label').addEventListener('pointermove', ev => {
+    if (ev.buttons || ev.pointerType === 'touch') return;
+    const e = hitTest(...toDots(ev)), id = e?.id ?? null; $('label').style.cursor = e ? 'move' : '';
+    if (id !== hoverId) { hoverId = id; if (out) overlay(); }
+  });
+  $('label').addEventListener('pointerleave', () => { hoverId = null; if (out) overlay(); });
+  $('label').addEventListener('dblclick', () => { tab = 'element'; buildPanel(); const f = $('panel').querySelector('textarea, input'); f?.focus(); f?.select?.(); });
+  $('scroller').addEventListener('pointerdown', ev => { if (!$('label').contains(ev.target)) select(null); });
+
+  function startResize(ev, e, gx, gy) {
+    const a = rad(e), s = {w: e.w, h: e.h, cx: e.x + e.w / 2, cy: e.y + e.h / 2}, [ox, oy] = turn(-gx * s.w / 2, -gy * s.h / 2, a), ax = s.cx + ox, ay = s.cy + oy;
+    drag(ev, m => {
+      const [x, y] = toDots(m), [dx, dy] = turn(x - ax, y - ay, -a);
+      let w = gx ? Math.max(6, dx * gx) : s.w, h2 = gy ? Math.max(6, dy * gy) : s.h;
+      if (keepsRatio(e)) { const k = Math.max(w / s.w, h2 / s.h); w = s.w * k; h2 = s.h * k; }
+      w = Math.round(w); h2 = Math.round(h2);
+      const [mx, my] = turn(gx * w / 2, gy * h2 / 2, a);
+      Object.assign(e, {w, h: h2, x: Math.round(ax + mx - w / 2), y: Math.round(ay + my - h2 / 2)});
+    });
+  }
+
+  function select(id) { if (id === selId && (id || tab !== 'element')) return; commit(); selId = id; tab = id ? 'element' : tab === 'element' ? 'label' : tab; buildPanel(); draw(); }
+
+  // ---- adding elements
+  function add(e, focus) {
+    commit();
+    const el = Label.cleanElement(e);
+    if (e.x == null) { const W = Label.labelWidth(doc); el.x = Math.round((W - el.w) / 2); el.y = Math.round((HEAD - el.h) / 2); if (doc.size.media === 'cont' && doc.size.auto && doc.els.length) el.x = Math.round(Math.max(...doc.els.map(o => Label.bounds(o).r))) + 8; }
+    doc.els.push(el); selId = el.id; tab = 'element'; commit(); buildPanel(); draw();
+    if (focus) { const f = $('panel').querySelector('textarea, input'); f?.focus({preventScroll: true}); f?.select?.(); }
+  }
+  const ADD = {
+    text: () => add({type: 'text', text: t('text'), w: 120, h: 40}, true),
+    qr: () => add({type: 'qr', w: 84, h: 84}, true),
+    barcode: () => add({type: 'barcode', w: 200, h: 64}, true),
+    image: () => pickFile('image/*', addImage),
+    icon: () => iconDialog(name => add({type: 'icon', name, w: 64, h: 64})),
+    shape: () => add({type: 'shape', w: 100, h: 60}),
+  };
+  function pickFile(accept, use) { const f = $('file'); f.accept = accept; f.value = ''; f.onchange = () => f.files[0] && use(f.files[0]); f.click(); }
+
+  /** Shrink to what the head can resolve, so documents stay small. */
+  async function readImage(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image(); img.src = url; await img.decode();
+      const w0 = img.naturalWidth || 300, h0 = img.naturalHeight || 300, k = Math.min(1, 800 / Math.max(w0, h0)), c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(w0 * k)); c.height = Math.max(1, Math.round(h0 * k));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      return {src: c.toDataURL('image/png'), ratio: c.width / c.height};
+    } finally { URL.revokeObjectURL(url); }
+  }
+  async function addImage(file) {
+    try {
+      const {src, ratio} = await readImage(file), W = Label.labelWidth(doc); let h1 = 88, w = h1 * ratio;
+      if (w > W - 8) { w = Math.max(8, W - 8); h1 = w / ratio; }
+      add({type: 'image', src, w: Math.round(w), h: Math.round(h1)});
+    } catch (e) { console.error(e); toast(t('err_file'), {bad: true}); }
+  }
+  function duplicate() { const e = sel(); if (e) add({...e, x: e.x + 8, y: e.y + 8}); }
+  function remove() { if (!sel()) return; commit(); doc.els = doc.els.filter(e => e.id !== selId); selId = null; tab = 'label'; commit(); refresh(); }
+  function order(d) { const i = doc.els.findIndex(e => e.id === selId), j = i + d; if (i < 0 || j < 0 || j >= doc.els.length) return; [doc.els[i], doc.els[j]] = [doc.els[j], doc.els[i]]; commit(); draw(); }
+
+  // ---- inspector controls
+  const edited = (rebuild) => { draw(); if (rebuild) { commit(); buildPanel(); } };
+  const field = (label, control, extra) => h('label.field', {}, h('span', {}, label, extra ?? null), control);
+  const area = (obj, key, cls = '', after) => h('textarea' + cls, {value: obj[key], spellcheck: false, oninput: ev => { obj[key] = ev.target.value; after?.(); edited(); }, onchange: commit});
+  const input = (obj, key, props = {}) => h('input', {value: obj[key], autocomplete: 'off', spellcheck: false, oninput: ev => { obj[key] = ev.target.value; edited(); }, onchange: commit, ...props});
+  const number = (obj, key, min, max, step = 1) => h('input', {type: 'number', value: obj[key], min, max, step, oninput: ev => {
+    const v = ev.target.valueAsNumber; if (v >= min && v <= max) { obj[key] = v; edited(); }
+  }, onchange: ev => { const v = ev.target.valueAsNumber; obj[key] = Number.isFinite(v) ? clamp(v, min, max) : obj[key]; ev.target.value = obj[key]; edited(); commit(); }});
+  const check = (obj, key, label, rebuild) => h('label.check', {}, h('input', {type: 'checkbox', checked: obj[key], onchange: ev => { obj[key] = ev.target.checked; edited(rebuild); commit(); }}), label);
+  const choose = (obj, key, options, rebuild) => h('select', {onchange: ev => { obj[key] = ev.target.value; edited(rebuild); commit(); }}, options.map(([v, l]) => h('option', {value: v, selected: obj[key] === v}, l)));
+  const segmented = (obj, key, options, rebuild) => h('div.seg', {role: 'group'}, options.map(([v, l, title]) => h('button', {title, ariaLabel: title, ariaPressed: String(obj[key] === v), onclick: ev => {
+    obj[key] = v; for (const b of ev.currentTarget.parentNode.children) b.setAttribute('aria-pressed', b === ev.currentTarget); if (obj === prefs) savePrefs(); edited(rebuild); commit();
+  }}, l)));
+  const range = (obj, key, label, min, max, step = 1) => {
+    const val = h('span', {}, String(obj[key]));
+    return field(label, h('input', {type: 'range', min, max, step, value: obj[key], oninput: ev => { obj[key] = ev.target.valueAsNumber; val.textContent = obj[key]; edited(); }, onchange: commit, ondblclick: ev => { if (min < 0) { obj[key] = ev.target.value = 0; val.textContent = 0; edited(); commit(); } }}), val);
+  };
+
+  let localFonts = null;
+  async function loadFonts() {
+    try { localFonts = [...new Set((await window.queryLocalFonts()).map(f => f.family))]; buildPanel(); } catch (e) { console.warn(e); }
+  }
+  const fontList = e => [...new Set([e.font, ...(localFonts || Label.FONTS)])].map(f => [f, f]);
+
+  const PANEL = {
+    text: e => [
+      field(t('content'), area(e, 'text', '.big')),
+      field(t('font'), choose(e, 'font', fontList(e))),
+      !localFonts && window.queryLocalFonts && h('div', {}, h('button.btn', {onclick: loadFonts}, t('all_fonts'))),
+      h('div.checks', {}, check(e, 'bold', t('bold')), check(e, 'italic', t('italic')), check(e, 'invert', t('inverted'))),
+      h('div.field', {}, h('span', {}, t('align')), segmented(e, 'align', ['left', 'center', 'right'].map(a => [a, svg(UI[a]), t(a)]))),
+      check(e, 'fit', t('fit'), true), check(e, 'wrap', t('wrap')),
+      !e.fit && range(e, 'size', t('size'), 8, 120),
+      h('div.row', {}, range(e, 'spacing', t('spacing'), -5, 20), range(e, 'leading', t('leading'), 0.7, 2, 0.05)),
+    ],
+    qr: e => [
+      segmented(e, 'kind', [['text', t('kind_text')], ['wifi', t('kind_wifi')]], true),
+      ...(e.kind === 'text' ? [field(t('content'), area(e, 'data'))] : [
+        field(t('ssid'), input(e, 'ssid')),
+        h('div.row', {}, field(t('security'), choose(e, 'auth', [['WPA', 'WPA / WPA2'], ['WEP', 'WEP'], ['nopass', t('open_net')]], true)), e.auth !== 'nopass' && field(t('pass'), input(e, 'pass')))]),
+      field(t('ecc'), segmented(e, 'ecc', [['L', '7 %'], ['M', '15 %'], ['Q', '25 %'], ['H', '30 %']])),
+    ],
+    barcode: e => [field(t('type'), choose(e, 'format', [['code128', 'Code 128'], ['ean13', 'EAN-13 / UPC'], ['ean8', 'EAN-8']])), field(t('content'), input(e, 'data')), check(e, 'caption', t('caption'))],
+    image: e => [
+      field(t('rendering'), choose(e, 'mode', ['floyd', 'atkinson', 'threshold'].map(m => [m, t(m)]))),
+      range(e, 'light', t('light'), -100, 100), range(e, 'contrast', t('contrast'), -100, 100), check(e, 'invert', t('negative')),
+      h('div', {}, h('button.btn', {onclick: () => pickFile('image/*', async f => { try { const {src, ratio} = await readImage(f); e.src = src; e.w = Math.round(e.h * ratio); commit(); refresh(); } catch { toast(t('err_file'), {bad: true}); } })}, t('replace_image'))),
+    ],
+    icon: e => [iconGrid(e.name, name => { e.name = name; edited(true); }), ICONS[e.name].s && range(e, 'weight', t('weight'), 0.5, 5, 0.1), check(e, 'invert', t('inverted'))],
+    shape: e => [
+      segmented(e, 'kind', ['rect', 'ellipse', 'line'].map(k => [k, t(k)]), true),
+      range(e, 'stroke', t('weight'), 1, 20), e.kind === 'rect' && range(e, 'radius', t('radius'), 0, 48),
+      h('div.checks', {}, e.kind !== 'line' && check(e, 'fill', t('filled')), check(e, 'dash', t('dashed'))),
+    ],
+  };
+  const iconGrid = (current, use) => h('div.icons', {}, Object.entries(ICONS).map(([name, i]) => h('button', {ariaPressed: String(name === current), ariaLabel: name, title: name, onclick: () => use(name)}, svg(i.s, i.f))));
+
+  function elementPanel() {
+    const e = sel();
+    if (!e) return [h('p.hint', {}, t('nothing_selected'))];
+    const W = () => Label.labelWidth(doc), act = fn => () => { fn(); commit(); syncPosition(); draw(); };
+    return [
+      h('div.acts', {}, icBtn('duplicate', duplicate), icBtn('rotate', act(() => { e.rot = (e.rot + 90) % 360; })), icBtn('center_h', act(() => { e.x = Math.round((W() - e.w) / 2); })), icBtn('center_v', act(() => { e.y = Math.round((HEAD - e.h) / 2); })),
+        icBtn('fill_label', act(() => {
+          const w = W() - 12, hh = HEAD - 8;
+          if (keepsRatio(e)) { const k = Math.min(w / e.w, hh / e.h); e.w = Math.round(e.w * k); e.h = Math.round(e.h * k); } else { const side = e.rot % 180 !== 0; e.w = side ? hh : w; e.h = side ? w : hh; }
+          e.x = Math.round((W() - e.w) / 2); e.y = Math.round((HEAD - e.h) / 2);
+        })), icBtn('front', () => order(1)), icBtn('back', () => order(-1)), icBtn('del', remove)),
+      h('p.warn', {id: 'warning', hidden: true}),
+      ...PANEL[e.type](e),
+      h('details', {open: positionOpen, ontoggle: ev => { positionOpen = ev.target.open; }}, h('summary', {}, t('position')), h('div', {},
+        h('div.row', {}, posField('X', 'x'), posField('Y', 'y'), field(t('angle'), Object.assign(number(e, 'rot', -360, 360), {id: 'pos_rot'}))),
+        h('div.row', {}, posField(t('width'), 'w'), posField(t('height'), 'h')))),
+    ];
+  }
+  let positionOpen = false;
+  /** Positions are edited in millimetres and stored in dots. */
+  const posField = (label, key) => field(label, h('input', {id: 'pos_' + key, type: 'number', step: 0.5, value: +(sel()[key] / DPMM).toFixed(2), onchange: commit, oninput: ev => {
+    const v = Math.round(ev.target.valueAsNumber * DPMM), e = sel(); if (!e || !Number.isFinite(v) || ((key === 'w' || key === 'h') && v < 1)) return; e[key] = clamp(v, -2400, 2400); draw();
+  }}));
+  function syncPosition() { const e = sel(); if (e) for (const k of ['x', 'y', 'w', 'h', 'rot']) { const f = $('pos_' + k); if (f) f.value = k === 'rot' ? e.rot : +(e[k] / DPMM).toFixed(2); } }
+  function warning() { const p = $('warning'); if (!p) return; const w = out.warnings.get(selId); p.hidden = !w; if (w) p.textContent = t(w); }
+
+  function labelPanel() {
+    const s = doc.size, cont = s.media === 'cont';
+    return [
+      h('div.field', {}, h('span', {}, t('tape')), segmented(s, 'media', [['gap', t('media_gap')], ['cont', t('media_cont')]], true)),
+      cont && check(s, 'auto', t('auto_length'), true),
+      h('div.row', {}, !(cont && s.auto) && field(t('length'), number(s, 'len', 10, 300, 1)), field(t('tape_width'), number(s, 'tape', 12, 30, 1))),
+      !cont && h('div.btns', {}, [30, 40, 50].map(l => h('button.btn', {onclick: () => { s.len = l; edited(true); }}, `${l} mm`))),
+      h('p.hint', {}, t('size_hint')),
+      h('h3', {}, t('options')), check(s, 'turn', t('turn')), check(s, 'mirror', t('mirror')),
+      h('div.btns', {}, h('button.btn', {onclick: savePNG}, t('save_png')), h('button.btn', {disabled: !doc.els.length, onclick: () => { commit(); doc.els = []; selId = null; commit(); refresh(); }}, t('clear'))),
+    ];
+  }
+
+  function seriesPanel() {
+    const s = doc.series, list = [segmented(s, 'mode', ['off', 'count', 'data'].map(m => [m, t('series_' + m)]), true)];
+    if (s.mode === 'count') list.push(h('div.row', {}, field(t('start'), number(s, 'start', -1e9, 1e9)), field(t('step'), number(s, 'step', -1e6, 1e6)), field(t('count'), number(s, 'count', 1, 999))), h('p.hint', {}, t('series_count_hint')));
+    if (s.mode === 'data') {
+      const {names, rows: data} = Label.table(s);
+      list.push(h('button.btn' + (data.length ? '' : '.main'), {onclick: () => pickFile('.xlsx,.xlsm,.csv,.tsv,.txt', openTable)}, svg(UI.table), t('csv_open')));
+      if (data.length) list.push(
+        h('button.btn', {onclick: tableDialog}, t('table_open', data.length - s.skip.filter(i => i < data.length).length, data.length)),
+        check(s, 'header', t('header_row'), true),
+        field(t('copies_col'), choose(s, 'copies', [['', t('copies_one')], ...names.map(n => [n, t('copies_from', n)])])),
+        h('h3', {}, t('columns')),
+        segmented(prefs, 'insertAs', ['text', 'qr', 'barcode'].map(k => [k, t(k)])),
+        h('div.btns', {}, names.map(n => h('button.btn', {onclick: () => insertToken(`{{${n}}}`, prefs.insertAs)}, n))),
+        h('p.hint', {}, t('columns_hint')),
+        h('div', {}, h('button.btn', {onclick: () => layOut(names)}, t('as_label'))));
+      const paste = h('textarea.mono', {value: s.csv, spellcheck: false, onchange: ev => { s.csv = ev.target.value; s.skip = []; commit(); refresh(); }});
+      list.push(data.length ? h('details', {}, h('summary', {}, t('csv')), paste) : field(t('csv'), paste));
+    }
+    list.push(h('p.hint', {}, t('date_hint')));
+    return list;
+  }
+  const keepTab = fn => { const keep = tab; fn(); tab = keep; buildPanel(); };
+  function insertToken(token, as) {
+    const e = sel(), key = {text: 'text', qr: 'data', barcode: 'data'}[as];
+    if (e?.type === as) { e[key] += (e[key] && as === 'text' ? ' ' : '') + token; commit(); draw(); return; }
+    keepTab(() => { add({type: as, [key]: token, ...{text: {w: 160, h: 40}, qr: {w: 84, h: 84}, barcode: {w: 200, h: 64}}[as]}); selId = null; });
+    draw();
+  }
+  /** Stack every column except the one with copies; the first one is the heading. */
+  function layOut(names) {
+    const use = names.filter(n => n !== doc.series.copies).slice(0, 4), W = Label.labelWidth(doc), unit = 88 / (use.length + 0.8);
+    commit(); let y = 4;
+    doc.els = use.map((n, i) => { const hh = Math.round(unit * (i ? 1 : 1.8)), e = {type: 'text', text: `{{${n}}}`, x: 8, y, w: W - 16, h: hh - 3, bold: !i}; y += hh; return Label.cleanElement(e); });
+    selId = null; commit(); refresh();
+  }
+
+  // ---- tables
+  async function openTable(file) {
+    try {
+      const book = await Sheet.open(file), use = async i => {
+        const data = await book.read(i);
+        if (!data.length) return toast(t('err_empty'), {bad: true});
+        commit(); Object.assign(doc.series, {mode: 'data', csv: Sheet.toText(data), skip: [], header: true, copies: ''}); tab = 'series'; selId = null; rowIndex = 0; commit(); refresh();
+        toast(t(data.cut ? 'loaded_cut' : 'loaded', Math.max(0, data.length - 1)), {bad: data.cut});
+      };
+      if (book.sheets.length < 2) return await use(0);
+      show(t('pick_sheet'), [h('div.btns', {}, book.sheets.map((name, i) => h('button.btn', {onclick: () => { dialog.close(); use(i).catch(tableFail); }}, name)))], {small: true});
+    } catch (e) { tableFail(e); }
+  }
+  const tableFail = e => { console.error(e); toast(t(e.code || 'err_file'), {bad: true}); };
+
+  function tableDialog() {
+    const s = doc.series, {names, rows} = Label.table(s), data = rows.map(r => [...r]), skip = new Set(s.skip), boxes = [], lines = [];
+    const save = () => { s.skip = [...skip].sort((a, b) => a - b); commit(); count.textContent = t('table_open', data.length - skip.size, data.length); };
+    const edit = (i, k) => ev => {
+      const v = ev.target.textContent.trim(); if (v === data[i][k]) return;
+      data[i][k] = v; s.csv = Sheet.toText(s.header ? [Sheet.parseText(s.csv)[0], ...data] : data); commit();
+    };
+    const visible = () => lines.map((l, i) => l.hidden ? -1 : i).filter(i => i >= 0);
+    const mark = on => () => { for (const i of visible()) { boxes[i].checked = on; on ? skip.delete(i) : skip.add(i); } save(); };
+    const count = h('span.hint');
+    data.forEach((r, i) => {
+      boxes[i] = h('input', {type: 'checkbox', checked: !skip.has(i), ariaLabel: String(i + 1), onchange: ev => { ev.target.checked ? skip.delete(i) : skip.add(i); save(); }});
+      lines[i] = h('tr', {}, h('td', {}, boxes[i]), h('td.num', {}, String(i + 1)), names.map((_, k) => h('td', {contentEditable: 'plaintext-only', spellcheck: false, onblur: edit(i, k), onkeydown: ev => { if (ev.key === 'Enter') { ev.preventDefault(); ev.target.blur(); } }}, r[k] ?? '')));
+    });
+    show(t('table'), [
+      h('div.btns', {}, h('input.search', {type: 'search', placeholder: t('search'), ariaLabel: t('search'), oninput: ev => {
+        const q = ev.target.value.toLowerCase(); lines.forEach((l, i) => { l.hidden = !!q && !data[i].some(c => c.toLowerCase().includes(q)); });
+      }}), h('button.btn', {onclick: mark(true)}, t('sel_all')), h('button.btn', {onclick: mark(false)}, t('sel_none'))),
+      h('div.tablebox', {}, h('table', {}, h('thead', {}, h('tr', {}, h('th'), h('th', {}, '#'), names.map(n => h('th', {}, n)))), h('tbody', {}, lines))),
+      h('div.btns.between', {}, h('button.btn', {onclick: () => {
+        s.csv = Sheet.toText([...Sheet.parseText(s.csv), names.map((_, k) => k ? '' : '…')]); commit(); tableDialog(); const last = dialog.querySelector('tbody tr:last-child td:nth-child(3)'); last.focus(); getSelection().selectAllChildren(last);
+      }}, t('add_row')), count, h('button.btn.main', {onclick: () => dialog.close()}, t('done'))),
+    ]);
+    dialog.addEventListener('close', refresh, {once: true});
+    save();
+  }
+
+  function stripDialog() {
+    const s = {pitch: 17.5, text: t('ex_strip'), lines: true};
+    const plain = (key, props) => h(key === 'text' ? 'textarea' : 'input', {value: s[key], ...props, oninput: ev => { s[key] = key === 'pitch' ? ev.target.valueAsNumber : ev.target.value; }});
+    show(t('strip'), [
+      h('p', {}, t('strip_hint')), field(t('pitch'), plain('pitch', {type: 'number', min: 5, max: 100, step: 0.5})), field(t('fields'), plain('text', {rows: 6})),
+      h('label.check', {}, h('input', {type: 'checkbox', checked: true, onchange: ev => { s.lines = ev.target.checked; }}), t('dividers')), h('p.hint', {}, t('strip_tape')),
+      h('div', {}, h('button.btn.main', {onclick: () => {
+        const items = s.text.split('\n').map(x => x.trim()), w = Math.round(clamp(s.pitch || 17.5, 5, 100) * DPMM); while (items.length > 1 && !items.at(-1)) items.pop();
+        if (items.length * w > MAX_ROWS) return toast(t('err_strip'), {bad: true});
+        const cell = (text, i) => Label.cleanElement({type: 'text', text, x: i * w + 5, y: 10, w: w - 10, h: 76});
+        const size = Math.min(48, ...items.filter(Boolean).map(x => Label.fitText(cell(x, 0), x).size)); // the same size in every field
+        const els = items.flatMap((text, i) => [...(text ? [{...cell(text, i), fit: false, size}] : []), ...(s.lines && i ? [{type: 'shape', kind: 'line', x: i * w - 48, y: 45, w: 96, h: 6, rot: 90, stroke: 2}] : [])]);
+        dialog.close(); openDoc({name: t('strip'), size: {media: 'cont', auto: false, len: items.length * w / DPMM}, els});
+      }}, t('create'))),
+    ], {small: true});
+  }
+
+  function buildPanel() {
+    const top = $('panel').scrollTop;
+    $('tabs').replaceChildren(...['element', 'label', 'series'].map(k => h('button', {role: 'tab', ariaSelected: String(k === tab), onclick: () => { commit(); tab = k; buildPanel(); draw(); }}, t('tab_' + k))));
+    const make = {element: elementPanel, label: labelPanel, series: seriesPanel}[tab], same = $('panel').dataset.view === tab + selId;
+    $('panel').replaceChildren(...make().filter(Boolean)); $('panel').dataset.view = tab + selId; $('panel').scrollTop = same ? top : 0;
+  }
+
+  function download(name, href) { h('a', {download: name, href}).click(); }
+  const fileName = ext => `${(doc.name || 'label').replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'label'}.${ext}`;
+  function savePNG() { paint(); download(fileName('png'), $('canvas').toDataURL('image/png')); }
+
+  // ---- dialogs
+  const dialog = $('dialog');
+  dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
+  dialog.addEventListener('close', () => { dialog.rebuild = null; });
+  function show(title, body, {small, rebuild} = {}) {
+    dialog.className = small ? 'small' : '';
+    dialog.replaceChildren(h('div.dhead', {}, h('h2', {tabIndex: -1, autofocus: true}, title), icBtn('close', () => dialog.close())), h('div.dbody', {}, body));
+    dialog.rebuild = rebuild; if (!dialog.open) dialog.showModal();
+  }
+  function iconDialog(use) { show(t('icon'), [iconGrid(null, name => { dialog.close(); use(name); })]); }
+
+  const thumb = d => Label.toCanvas(Label.render(d, Label.seriesRows(d.series)[0])).toDataURL();
+  async function libraryDialog() {
+    const saved = store.get('library', []).map(Label.cleanDoc), recent = store.get('recent', []).map(Label.cleanDoc);
+    await Promise.all([...saved, ...recent].map(Label.loadImages));
+    const card = (name, d) => h('button.card', {onclick: () => { dialog.close(); openDoc(d); }}, h('img', {src: thumb(d), alt: ''}), h('span', {}, name));
+    const keep = list => { const ok = store.set('library', list); if (!ok) toast(t('err_storage'), {bad: true}); return ok; };
+    show(t('labels'), [
+      h('h3', {}, t('templates')),
+      h('div.cards', {}, Object.entries(TEMPLATES).map(([k, make]) => card(t(k), Label.cleanDoc({...make(), name: t(k)})))),
+      h('div', {}, h('button.btn', {onclick: stripDialog}, t('strip'), '…')),
+      ...(recent.length ? [h('h3', {}, t('recent')), h('div.cards', {}, recent.map(d => card(d.name || t('untitled'), d)))] : []),
+      h('h3', {}, t('saved')),
+      saved.length ? h('div.cards', {}, saved.map((d, i) => h('div.cardwrap', {}, card(d.name || t('untitled'), d), icBtn('del', () => { keep(saved.filter((_, k) => k !== i)); libraryDialog(); })))) : h('p.hint', {}, t('saved_none')),
+      h('div.btns', {},
+        h('button.btn.main', {onclick: () => { const same = saved.findIndex(d => d.name && d.name === doc.name), list = saved.slice(); same >= 0 ? list[same] = doc : list.unshift(doc); if (keep(list)) { toast(t('saved_ok')); libraryDialog(); } }}, t('save_current')),
+        h('button.btn', {onclick: () => { const url = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 1)], {type: 'application/json'})); download(fileName('label.json'), url); setTimeout(() => URL.revokeObjectURL(url), 5000); }}, t('export')),
+        h('button.btn', {onclick: () => pickFile('.json,application/json', async f => { try { const d = JSON.parse(await f.text()); if (!Array.isArray(d?.els)) throw new Error('not a label'); openDoc(d); dialog.close(); } catch (e) { console.error(e); toast(t('err_file'), {bad: true}); } })}, t('import'))),
+    ]);
+  }
+
+  function helpDialog() {
+    show(t('app'), [
+      !LabelPrinter.supported && h('p.warn', {}, t('no_bt')),
+      field(t('language'), h('select', {onchange: e => { prefs.lang = e.target.value; savePrefs(); I18N.set(prefs.lang); texts(); refresh(); helpDialog(); }}, Object.entries(I18N.LANGS).map(([c, n]) => h('option', {value: c, selected: c === I18N.lang}, n)))),
+      ...['connect', 'batch', 'keys', 'privacy'].flatMap(k => [h('h3', {}, t('help_' + k)), h('p', {}, t(`help_${k}_t`))]),
+      h('p.hint', {}, t('unofficial')),
+    ], {small: true});
+  }
+
+  function printerDialog() {
+    if (!printer.connected || !printer.info) return dialog.close();
+    const {info, profile, calibration: c} = printer, busy = printer.busy;
+    const run = (job, done) => async () => { try { await job(); if (done) toast(t(done)); } catch (e) { fail(e); } };
+    const mm = (key, value, min, max) => h('input', {type: 'number', step: 0.25, min, max, value, disabled: busy, onchange: ev => {
+      const v = clamp(ev.target.valueAsNumber || 0, min, max) * DPMM;
+      printer.setCalibration({offset: key === 'shift' ? profile.offset - v : c.offset, tear: key === 'tear' ? v : c.tear});
+    }});
+    show(t('printer'), [
+      h('dl.facts', {}, h('dt', {}, t('model')), h('dd', {}, `${info.name} (${info.model}, ${info.firmware})`), ...(info.battery != null ? [h('dt', {}, t('battery')), h('dd', {}, `${info.battery} %`)] : [])),
+      !profile.verified && h('p.warn', {}, t('untested')),
+      field(t('auto_off'), h('select', {disabled: busy, onchange: ev => run(() => printer.setAutoOff(+ev.target.value))()}, [...new Set([info.autoOff, 5, 10, 20, 30, 60])].filter(Boolean).sort((a, b) => a - b).map(m => h('option', {value: m, selected: m === info.autoOff}, `${m} min`)))),
+      h('h3', {}, t('alignment')), h('p.hint', {}, t('align_hint')),
+      h('div', {}, h('button.btn', {disabled: busy, onclick: run(() => printer.align(), 'aligned')}, t('align_btn'))),
+      h('h3', {}, t('fine')), h('p.hint', {}, t('fine_hint')),
+      h('div.row', {}, field(t('shift'), mm('shift', (profile.offset - c.offset) / DPMM, -5, Math.min(5, profile.offset / DPMM))), profile.maxTear > 0 && field(t('tear'), mm('tear', c.tear / DPMM, 0, profile.maxTear / DPMM))),
+      profile.maxTear > 0 && h('p.hint', {}, t('tear_hint')),
+      h('div.btns', {}, h('button.btn', {disabled: busy, onclick: run(() => printer.print(1, () => Label.toRaster(Label.testLabel(doc.size.len)), {density: prefs.density}))}, t('test_label')),
+        h('button.btn', {disabled: busy, onclick: () => printer.setCalibration(profile)}, t('defaults')),
+        h('button.btn', {disabled: busy, onclick: () => { dialog.close(); printer.disconnect(); }}, t('disconnect'))),
+    ], {small: true, rebuild: printerDialog});
+  }
+
+  // ---- printer
+  let connecting = false;
+  /** how: 'choose' or 'all' open the browser's device list; otherwise a known printer is reconnected. */
+  async function connect(how, quiet) {
+    if (!LabelPrinter.supported) { helpDialog(); return false; }
+    if (connecting) return false;
+    connecting = true; printerButton();
+    try {
+      if (printer.device && !how) await printer.reconnect(); else await printer.choose(how === 'all');
+      if (!printer.profile.verified) toast(t('untested'), {ms: 9000});
+      else if (printer.isNew && !quiet) toast(t('new_printer'), {label: t('align_btn'), action: () => printer.align().then(() => toast(t('aligned')), fail)});
+      return true;
+    } catch (e) { fail(e); return false; } finally { connecting = false; printerButton(); }
+  }
+  /** Resolves to 'align', 'skip' or null when the dialog is closed. */
+  function askAlign() {
+    return new Promise(resolve => {
+      const answer = v => () => { resolve(v); dialog.close(); };
+      dialog.addEventListener('close', () => resolve(null), {once: true});
+      show(t('alignment'), [h('p', {}, t('new_printer')), h('div.btns', {}, h('button.btn.main', {onclick: answer('align')}, t('align_print')), h('button.btn', {onclick: answer('skip')}, t('just_print')))], {small: true});
+    });
+  }
+  function printerButton() {
+    const b = $('printerBtn'), on = printer.connected, busy = connecting || printer.busy;
+    b.querySelector('.led').className = 'led' + (busy ? ' busy' : on ? ' on' : '');
+    b.querySelector('span').textContent = connecting ? t('connecting') : on && printer.info ? printer.info.name + (printer.info.battery != null ? ` · ${printer.info.battery} %` : '') : t('connect');
+  }
+  let wasBusy = false;
+  printer.addEventListener('change', () => { printerButton(); if (wasBusy !== printer.busy || !printer.connected) { wasBusy = printer.busy; dialog.rebuild?.(); } printButton(); });
+
+  let job = null;
+  const copies = () => clamp(Math.round(+$('copies').value) || 1, 1, 99);
+  function printButton() {
+    const b = $('print'); b.classList.toggle('running', !!job);
+    b.disabled = job ? job.signal.aborted : printer.busy || connecting || !doc.els.length || !rows.length;
+    $('onlyThis').disabled = b.disabled || !!job;
+    const n = rows.reduce((a, r) => a + Label.copiesOf(r), 0) * copies();
+    b.textContent = job ? t('printing', job.done, job.total) : n > 1 ? t('print_n', n) : t('print');
+  }
+  async function print(only) {
+    if (job) { job.abort(); printButton(); return; }
+    if ($('print').disabled) return;
+    commit();
+    const jobDoc = JSON.parse(JSON.stringify(doc)), all = Label.seriesRows(jobDoc.series), each = copies();
+    const list = (only === true ? [all[rowIndex]] : all).flatMap(r => new Array(only === true ? each : Label.copiesOf(r) * each).fill(r)), total = list.length;
+    if (!printer.connected && !await connect(undefined, true)) return;
+    if (total > 20 && !confirm(t('many', total))) return;
+    if (printer.isNew && jobDoc.size.media === 'gap' && printer.profile.verified) {
+      const answer = await askAlign();
+      if (!answer) return;
+      if (answer === 'align') try { await printer.align(); } catch (e) { fail(e); return; }
+    }
+    await Label.loadImages(jobDoc);
+    job = Object.assign(new AbortController(), {done: 0, total}); printButton();
+    try {
+      let last, raster;
+      const done = await printer.print(total, i => { if (list[i] !== last) { last = list[i]; raster = Label.toRaster(Label.render(jobDoc, last), jobDoc.size); } return raster; },
+        {density: prefs.density, gap: jobDoc.size.media === 'gap', signal: job.signal, onProgress: d => { job.done = d; printButton(); }});
+      toast(t('printed', done));
+      remember(jobDoc);
+    } catch (e) { fail(e); } finally { job = null; printButton(); }
+  }
+
+  /** Keep the last labels for reprinting. Best effort: the oldest go first when storage is full. */
+  function remember(d) {
+    const key = x => JSON.stringify({...x, name: '', els: x.els.map(({id, ...e}) => e)}), k = key(d);
+    const list = [d, ...store.get('recent', []).filter(x => key(x) !== k)].slice(0, 8);
+    while (list.length && !store.set('recent', list)) list.pop();
+  }
+
+  // ---- fixed controls
+  function texts() {
+    document.title = $('brand').textContent = t('app');
+    $('docName').placeholder = t('untitled'); $('docName').setAttribute('aria-label', t('untitled'));
+    for (const [id, key] of [['undo', 'undo'], ['redo', 'redo'], ['openHelp', 'help'], ['prevRow', 'prev'], ['nextRow', 'next']]) { $(id).replaceChildren(svg(UI[key])); $(id).title = t(key); $(id).setAttribute('aria-label', t(key)); }
+    $('openLibrary').replaceChildren(svg(UI.labels), t('labels')); $('onlyThis').textContent = t('only_this');
+    $('tools').replaceChildren(...Object.entries(ADD).map(([k, fn]) => h('button', {onclick: fn}, svg(UI[k]), t(k))));
+    $('copiesLbl').textContent = t('copies'); $('densityLbl').textContent = t('darkness');
+    $('density').replaceChildren(...[0, 1, 2].map(d => h('button', {ariaPressed: String(prefs.density === d), onclick: () => { prefs.density = d; savePrefs(); texts(); }}, t('d' + d))));
+    printerButton(); printButton();
+  }
+  const setCopies = n => { $('copies').value = clamp(n, 1, 99); printButton(); };
+  $('less').onclick = () => setCopies(copies() - 1); $('more').onclick = () => setCopies(copies() + 1);
+  $('copies').oninput = printButton; $('copies').onchange = () => setCopies(copies());
+  $('undo').onclick = undo; $('redo').onclick = redo; $('openLibrary').onclick = libraryDialog; $('openHelp').onclick = helpDialog; $('print').onclick = print; $('onlyThis').onclick = () => print(true);
+  $('printerBtn').onclick = () => printer.connected ? printerDialog() : connect();
+  $('docName').oninput = e => { doc.name = e.target.value; }; $('docName').onchange = commit;
+  $('prevRow').onclick = () => { rowIndex--; draw(); }; $('nextRow').onclick = () => { rowIndex++; draw(); };
+
+  // ---- keyboard, clipboard, drag and drop
+  const typing = el => el?.matches?.('input:not([type=checkbox],[type=range]), textarea, select');
+  addEventListener('keydown', ev => {
+    const mod = ev.ctrlKey || ev.metaKey, key = ev.key.toLowerCase();
+    if (mod && key === 'p') { ev.preventDefault(); if (!dialog.open) print(); return; }
+    if (dialog.open || typing(ev.target)) return;
+    const e = sel(), d = ev.shiftKey ? DPMM : 1, move = {arrowleft: [-d, 0], arrowright: [d, 0], arrowup: [0, -d], arrowdown: [0, d]}[key];
+    if (mod && key === 'z') { ev.preventDefault(); ev.shiftKey ? redo() : undo(); }
+    else if (mod && key === 'y') { ev.preventDefault(); redo(); }
+    else if (!e) return;
+    else if (mod && key === 'd') { ev.preventDefault(); duplicate(); }
+    else if (key === 'delete' || key === 'backspace') { ev.preventDefault(); remove(); }
+    else if (key === 'escape') select(null);
+    else if (move && !mod && ev.target.type !== 'range') { ev.preventDefault(); e.x += move[0]; e.y += move[1]; syncPosition(); draw(); }
+  });
+  addEventListener('keyup', ev => { if (ev.key.startsWith('Arrow')) commit(); });
+
+  const CLIP = 'stitkovacka:';
+  addEventListener('copy', ev => { if (typing(ev.target) || dialog.open || !sel() || String(getSelection())) return; ev.preventDefault(); ev.clipboardData.setData('text/plain', CLIP + JSON.stringify(sel())); });
+  async function receive(data) {
+    const file = [...data.files].find(f => f.type.startsWith('image/')), text = data.getData('text/plain');
+    const sheet = [...data.files].find(Sheet.isTable);
+    if (sheet) return openTable(sheet);
+    if (file) return addImage(file);
+    if (text.startsWith(CLIP)) { try { const e = JSON.parse(text.slice(CLIP.length)); if (PANEL[e?.type]) add({...e, x: e.x + 8, y: e.y + 8}); } catch { /* not ours */ } }
+    else if (text.trim()) add({type: 'text', text: text.trim().slice(0, 500), w: Math.min(200, Label.labelWidth(doc) - 16), h: 60});
+  }
+  addEventListener('paste', ev => { if (typing(ev.target) || dialog.open) return; ev.preventDefault(); receive(ev.clipboardData); });
+  const stage = document.querySelector('.stage');
+  addEventListener('dragover', ev => { ev.preventDefault(); stage.classList.add('drop'); });
+  addEventListener('dragleave', ev => { if (!ev.relatedTarget) stage.classList.remove('drop'); });
+  addEventListener('drop', ev => { stage.classList.remove('drop'); if (typing(ev.target)) return; ev.preventDefault(); receive(ev.dataTransfer); });
+
+  addEventListener('pagehide', commit);
+  addEventListener('beforeunload', ev => { if (job) ev.preventDefault(); });
+  new ResizeObserver(draw).observe($('scroller'));
+
+  texts(); historyButtons(); refresh();
+  if (!LabelPrinter.supported) toast(t('no_bt'), {ms: 15000});
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(console.warn);
+})();
