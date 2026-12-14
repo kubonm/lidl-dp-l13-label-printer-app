@@ -2,15 +2,17 @@
 
 Design and print labels on the Bluetooth label printer sold by Lidl (Tronic / Silvercrest, model **DP-L13**) straight from your browser. No phone app, no account, no server, nothing to install.
 
+**[Open the app](https://kubonm.github.io/lidl-dp-l13-label-printer-app/)**
+
 > An independent open-source project. Not affiliated with, endorsed by or supported by Lidl. Brand names belong to their owners and are used only to say which printer this works with.
 
 ![The editor](docs/screenshot.png)
 
-Made by [kjubounmedia](https://kjubounmedia.com) & AI. Source code: [lidl-dp-l13-label-printer-app](https://git.kjubounmedia.com/kubonm/lidl-dp-l13-label-printer-app).
+Made by [kjubounmedia](https://kjubounmedia.com) & AI. Source code: [GitHub](https://github.com/kubonm/lidl-dp-l13-label-printer-app), [git.kjubounmedia.com](https://git.kjubounmedia.com/kubonm/lidl-dp-l13-label-printer-app).
 
 ## Use it
 
-1. Open the app in **Chrome, Edge or Opera** on Windows, macOS, Linux, ChromeOS or Android. Firefox, Safari and all iPhone/iPad browsers lack Web Bluetooth; there you can design labels and save them as PNG, but not print.
+1. Open [the app](https://kubonm.github.io/lidl-dp-l13-label-printer-app/) in **Chrome, Edge or Opera** on Windows, macOS, Linux, ChromeOS or Android. Firefox, Safari and all iPhone/iPad browsers lack Web Bluetooth; there you can design labels and save them as PNG, but not print.
 2. Turn the printer on and close the phone app. The printer accepts one connection at a time.
 3. Click **Connect printer** and pick it from the list. Do not pair it in the system settings.
 
