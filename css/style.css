@@ -185,3 +185,10 @@ p.code { font: 600 20px/1.4 ui-monospace, Consolas, monospace; overflow-wrap: an
 .stagebar .quiet:hover:enabled { background: rgb(255 255 255 / .14); } #clear { white-space: nowrap; }
 @media (max-width: 1000px) { #clear span { display: none; } }
 @media (max-width: 760px) { #clear { margin-right: auto; } }
+.end { position: absolute; top: 0; pointer-events: none; background: repeating-linear-gradient(135deg, rgb(217 138 0 / .22) 0 3px, transparent 3px 7px); }
+.hit.cut { border-color: #d98a00; background: repeating-linear-gradient(45deg, rgb(217 138 0 / .16) 0 5px, transparent 5px 10px); }
+.sizes { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+#zoom { height: 28px; padding: 0 8px; border: 1px solid rgb(255 255 255 / .35); border-radius: 7px; font-weight: 600; font-size: 13px; }
+#zoom[aria-pressed="true"] { background: var(--yellow); color: #16211d; border-color: var(--yellow); }
+#calib { height: 28px; padding: 0 6px; font-size: 13px; text-decoration: underline; text-underline-offset: 2px; }
+.card-size { margin: 12px auto; border: 2px solid currentColor; border-radius: 10px; max-width: 100%; box-sizing: border-box; }

@@ -21,7 +21,8 @@ On Linux, Web Bluetooth may have to be enabled at `chrome://flags/#enable-experi
 ## What it does
 
 - Visual editor: text, QR codes, barcodes, images, icons and shapes. Drag, resize, rotate, snap, undo.
-- The preview shows the exact dots that will be printed.
+- The preview shows the exact dots that will be printed. A real-size view, calibrated with a bank card, shows the label as large as it will be.
+- Striped margins at the ends of the label show where the print may be cut off, with a warning for anything inside them.
 - QR codes and DataMatrix for links, text, Wi-Fi login and contact cards; Code 128, EAN-13 and EAN-8 barcodes.
 - Payment codes: PAY by square (Slovakia), QR Platba (Czechia) and EPC QR (SEPA). Check them with your banking app before use.
 - Scan a barcode with the camera or from a photo and print a copy. QR codes are read only where the browser supports it (Android, macOS).
@@ -35,7 +36,7 @@ On Linux, Web Bluetooth may have to be enabled at `chrome://flags/#enable-experi
 - Strips for breaker boxes and patch panels, cable flags and cable wraps.
 - Print a whole series or only the label on screen, reprint recent labels, turn by 180° or mirror for the back of glass.
 - Dates: `{{date}}`, `{{date+30}}`, `{{date:DD.MM.YYYY}}`, `{{time}}`.
-- Templates, saved labels, export and import as a file.
+- 23 templates, 76 icons, saved labels, export and import as a file.
 - Die-cut labels of any length and continuous tape.
 - Tape alignment, print shift, tear-off position and auto-off time.
 - English, Slovak, German, Czech, Polish and Hungarian.

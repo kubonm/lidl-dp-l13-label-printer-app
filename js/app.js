@@ -45,7 +45,9 @@
     get(k, def) { try { return JSON.parse(localStorage.getItem('stitkovacka.' + k)) ?? def; } catch { return def; } },
     set(k, v) { try { localStorage.setItem('stitkovacka.' + k, JSON.stringify(v)); return true; } catch { return false; } },
   };
-  const prefs = {lang: null, density: 1, insertAs: 'text', ...store.get('prefs', {})};
+  const VERSION = '1.0.0';
+  const MM = 96 / 25.4; // CSS pixels per millimetre as browsers assume; screens differ, hence the calibration
+  const prefs = {lang: null, density: 1, insertAs: 'text', real: false, mm: MM, ...store.get('prefs', {})};
   const savePrefs = () => store.set('prefs', prefs);
 
   // ---- state
@@ -112,7 +114,7 @@
     Label.loadImages(doc).then(fresh => fresh && draw());
 
     const tape = doc.size.tape * DPMM, box = $('scroller'), W = out.W;
-    px = clamp(Math.min((box.clientWidth - 90) / W, (box.clientHeight - 84) / tape), 1.2, 5.5);
+    px = prefs.real ? prefs.mm / DPMM : clamp(Math.min((box.clientWidth - 90) / W, (box.clientHeight - 84) / tape), 1.2, 5.5);
     const matW = Math.max(box.clientWidth, W * px + 90), left = Math.round((matW - W * px) / 2), top = Math.round((box.clientHeight - tape * px) / 2) + 6;
     const mat = $('mat').style;
     mat.width = matW + 'px';
@@ -122,6 +124,8 @@
     put($('liner'), {top, height: tape * px});
     put($('label'), {left, top, width: W * px, height: tape * px, borderRadius: radius});
     for (const el of [$('canvas'), $('safe'), $('overlay')]) put(el, {top: head, height: HEAD * px, ...(el.id !== 'safe' && {width: W * px})});
+    const m = Label.edge(doc) * px; put($('endL'), {left: 0, width: m, height: tape * px, display: m ? '' : 'none'}); put($('endR'), {left: W * px - m, width: m, height: tape * px, display: m ? '' : 'none'});
+    $('zoom').ariaPressed = String(prefs.real); $('calib').hidden = !prefs.real;
     const pitch = (W + 7 * DPMM) * px;
     [...$('liner').children].forEach((g, i) => { g.hidden = !gap; put(g, {left: left + (i ? pitch : -pitch), width: W * px, borderRadius: radius}); });
     $('rule').replaceChildren(...Array.from({length: Math.floor(W / 80) + 1}, (_, i) => h('span', {style: {left: left + i * 80 * px + 'px', top: top - 24 + 'px'}}, String(i * 10))));
@@ -138,9 +142,9 @@
   function overlay() {
     const kids = [];
     for (const e of doc.els) {
-      const on = e.id === selId, bad = out.warnings.get(e.id)?.startsWith('err_');
-      if (!on && !bad && e.id !== hoverId) continue;
-      const el = h('div.hit' + (on ? '.sel' : '.hover') + (bad ? '.bad' : ''), {style: {left: e.x * px + 'px', top: e.y * px + 'px', width: e.w * px + 'px', height: e.h * px + 'px', rotate: e.rot + 'deg'}});
+      const on = e.id === selId, bad = out.warnings.get(e.id)?.startsWith('err_'), cut = out.warnings.get(e.id) === 'warn_edge';
+      if (!on && !bad && !cut && e.id !== hoverId) continue;
+      const el = h('div.hit' + (on ? '.sel' : '.hover') + (bad ? '.bad' : cut ? '.cut' : ''), {style: {left: e.x * px + 'px', top: e.y * px + 'px', width: e.w * px + 'px', height: e.h * px + 'px', rotate: e.rot + 'deg'}});
       if (on && e.type !== 'poster') for (const [gx, gy] of GRIPS) {
         if (keepsRatio(e) && !(gx && gy)) continue;
         if (e.type === 'shape' && e.kind === 'line' && gy) continue;
@@ -182,7 +186,7 @@
     if (e.type === 'poster') return; // always covers the whole label
     const start = {x: e.x, y: e.y}, others = doc.els.filter(o => o !== e).map(Label.bounds);
     const fixedWidth = doc.size.media === 'gap' || !doc.size.auto;
-    const snapX = [4, ...(fixedWidth ? [out.W / 2, out.W - 4] : []), ...others.flatMap(b => [b.l, b.cx, b.r])];
+    const m = Label.edge(doc) || 4, snapX = [m, ...(fixedWidth ? [out.W / 2, out.W - m] : []), ...others.flatMap(b => [b.l, b.cx, b.r])];
     const snapY = [0, HEAD / 2, HEAD, ...others.flatMap(b => [b.t, b.cy, b.b])];
     drag(ev, m => {
       const [x, y] = toDots(m);
@@ -375,7 +379,7 @@
     return [
       h('div.acts', {}, icBtn('duplicate', duplicate), icBtn('rotate', act(() => { e.rot = (e.rot + 90) % 360; })), icBtn('center_h', act(() => { e.x = Math.round((W() - e.w) / 2); })), icBtn('center_v', act(() => { e.y = Math.round((HEAD - e.h) / 2); })),
         icBtn('fill_label', act(() => {
-          const w = W() - 12, hh = HEAD - 8;
+          const w = W() - 2 * Math.max(6, Label.edge(doc)), hh = HEAD - 8;
           if (keepsRatio(e)) { const k = Math.min(w / e.w, hh / e.h); e.w = Math.round(e.w * k); e.h = Math.round(e.h * k); } else { const side = e.rot % 180 !== 0; e.w = side ? hh : w; e.h = side ? w : hh; }
           e.x = Math.round((W() - e.w) / 2); e.y = Math.round((HEAD - e.h) / 2);
         })), icBtn('front', () => order(1)), icBtn('back', () => order(-1)), icBtn('del', remove)),
@@ -401,6 +405,7 @@
       cont && check(s, 'auto', t('auto_length'), true),
       h('div.row', {}, !(cont && s.auto) && field(t('length'), number(s, 'len', 10, 300, 1)), field(t('tape_width'), number(s, 'tape', 12, 30, 1))),
       !cont && h('div.btns', {}, [30, 40, 50].map(l => h('button.btn', {onclick: () => { s.len = l; edited(true); }}, `${l} mm`))),
+      !(cont && s.auto) && field(t('margin'), number(s, 'margin', 0, 5, 0.5)), !(cont && s.auto) && h('p.hint', {}, t('margin_hint')),
       h('p.hint', {}, t('size_hint')),
       h('h3', {}, t('options')), check(s, 'turn', t('turn')), check(s, 'mirror', t('mirror')),
       h('div.btns', {}, h('button.btn', {onclick: savePNG}, t('save_png'))),
@@ -468,9 +473,9 @@
   }
   /** Stack every column except the one with copies; the first one is the heading. */
   function layOut(names) {
-    const use = names.filter(n => n !== doc.series.copies).slice(0, 4), W = Label.labelWidth(doc), unit = 88 / (use.length + 0.8);
+    const use = names.filter(n => n !== doc.series.copies).slice(0, 4), W = Label.labelWidth(doc), unit = 88 / (use.length + 0.8), x = Math.max(8, Label.edge(doc));
     commit(); let y = 4;
-    doc.els = use.map((n, i) => { const hh = Math.round(unit * (i ? 1 : 1.8)), e = {type: 'text', text: `{{${n}}}`, x: 8, y, w: W - 16, h: hh - 3, bold: !i}; y += hh; return Label.cleanElement(e); });
+    doc.els = use.map((n, i) => { const hh = Math.round(unit * (i ? 1 : 1.8)), e = {type: 'text', text: `{{${n}}}`, x, y, w: W - 2 * x, h: hh - 3, bold: !i}; y += hh; return Label.cleanElement(e); });
     selId = null; commit(); refresh();
   }
 
@@ -561,6 +566,13 @@
     dialog.replaceChildren(h('div.dhead', {}, h('h2', {tabIndex: -1, autofocus: true}, title), icBtn('close', () => dialog.close())), h('div.dbody', {}, body.filter(Boolean)));
     dialog.rebuild = rebuild; if (!dialog.open) dialog.showModal();
   }
+  /** Real size depends on the screen, so the user matches a card of known width (85.6 mm, ISO/IEC 7810 ID-1). */
+  function calibDialog() {
+    const card = h('div.card-size'), fit = () => { card.style.width = 85.6 * prefs.mm + 'px'; card.style.height = 53.98 * prefs.mm + 'px'; };
+    const slider = h('input', {type: 'range', min: 1.5, max: 9, step: 0.01, value: prefs.mm, ariaLabel: t('calibrate_screen'), oninput: ev => { prefs.mm = ev.target.valueAsNumber; fit(); draw(); }, onchange: savePrefs});
+    fit();
+    show(t('calibrate_screen'), [h('p', {}, t('calib_hint')), card, slider, h('div.btns', {}, h('button.btn.main', {onclick: () => { savePrefs(); dialog.close(); }}, t('done')), h('button.btn', {onclick: () => { prefs.mm = MM; slider.value = MM; fit(); savePrefs(); draw(); }}, t('calib_reset')))]);
+  }
   function iconDialog(use) { show(t('icon'), [iconGrid(null, name => { dialog.close(); use(name); })]); }
 
   const thumb = d => Label.toCanvas(Label.render(d, Label.seriesRows(d.series)[0])).toDataURL();
@@ -636,7 +648,7 @@
       ...['connect', 'batch', 'keys', 'privacy'].flatMap(k => [h('h3', {}, t('help_' + k)), h('p', {}, t(`help_${k}_t`))]),
       installer && h('div', {}, h('button.btn', {onclick: install}, svg(UI.install), t('install'))),
       h('p.hint', {}, t('unofficial')),
-      h('p.hint', {}, 'made by ', h('a', {href: 'https://kjubounmedia.com', target: '_blank', rel: 'noopener'}, 'kjubounmedia'), ' & AI'),
+      h('p.hint', {}, `v${VERSION} · made by `, h('a', {href: 'https://kjubounmedia.com', target: '_blank', rel: 'noopener'}, 'kjubounmedia'), ' & AI'),
     ], {small: true});
   }
 
@@ -766,7 +778,7 @@
     document.title = $('brand').textContent = t('app');
     $('docName').placeholder = t('untitled'); $('docName').setAttribute('aria-label', t('untitled'));
     for (const [id, key] of [['undo', 'undo'], ['redo', 'redo'], ['openHelp', 'help'], ['share', 'share'], ['install', 'install'], ['prevRow', 'prev'], ['nextRow', 'next']]) { $(id).replaceChildren(svg(UI[key])); $(id).title = t(key); $(id).setAttribute('aria-label', t(key)); }
-    $('openLibrary').replaceChildren(svg(UI.labels), t('labels')); resumeBar(); $('onlyThis').textContent = t('only_this'); $('clear').replaceChildren(svg(UI.clear), h('span', {}, t('clear'))); $('clear').title = t('clear'); $('clear').setAttribute('aria-label', t('clear'));
+    $('openLibrary').replaceChildren(svg(UI.labels), t('labels')); resumeBar(); $('onlyThis').textContent = t('only_this'); $('zoom').textContent = '1:1'; $('zoom').title = t('real_size'); $('zoom').setAttribute('aria-label', t('real_size')); $('calib').textContent = t('calibrate_screen'); $('clear').replaceChildren(svg(UI.clear), h('span', {}, t('clear'))); $('clear').title = t('clear'); $('clear').setAttribute('aria-label', t('clear'));
     $('tools').replaceChildren(...Object.entries(ADD).map(([k, fn]) => h('button', {onclick: fn}, svg(UI[k]), t(k))));
     $('copiesLbl').textContent = t('copies'); $('densityLbl').textContent = t('darkness');
     $('density').replaceChildren(...[0, 1, 2].map(d => h('button', {ariaPressed: String(prefs.density === d), onclick: () => { prefs.density = d; savePrefs(); texts(); }}, t('d' + d))));
@@ -775,7 +787,7 @@
   const setCopies = n => { $('copies').value = clamp(n, 1, 99); printButton(); };
   $('less').onclick = () => setCopies(copies() - 1); $('more').onclick = () => setCopies(copies() + 1);
   $('copies').oninput = printButton; $('copies').onchange = () => setCopies(copies());
-  $('undo').onclick = undo; $('redo').onclick = redo; $('openLibrary').onclick = libraryDialog; $('openHelp').onclick = helpDialog; $('share').onclick = shareDialog; $('clear').onclick = clearAll; $('install').onclick = install; $('print').onclick = print; $('onlyThis').onclick = () => print(true);
+  $('undo').onclick = undo; $('redo').onclick = redo; $('openLibrary').onclick = libraryDialog; $('openHelp').onclick = helpDialog; $('share').onclick = shareDialog; $('clear').onclick = clearAll; $('zoom').onclick = () => { prefs.real = !prefs.real; savePrefs(); draw(); }; $('calib').onclick = calibDialog; $('install').onclick = install; $('print').onclick = print; $('onlyThis').onclick = () => print(true);
   $('printerBtn').onclick = () => printer.connected ? printerDialog() : connect();
   $('docName').oninput = e => { doc.name = e.target.value; }; $('docName').onchange = commit;
   $('prevRow').onclick = () => { rowIndex--; draw(); }; $('nextRow').onclick = () => { rowIndex++; draw(); };

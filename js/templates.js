@@ -6,12 +6,12 @@
   window.TEMPLATES = {
     // Shown on the first visit: one of each common element, ready to be clicked and changed.
     tpl_welcome: () => ({els: [
-      {type: 'shape', kind: 'rect', x: 2, y: 2, w: 236, h: 92, radius: 10, stroke: 3},
-      {type: 'icon', name: 'heart', x: 10, y: 11, w: 32, h: 32, weight: 2.5},
-      T(t('ex_welcome'), 46, 9, 110, 36, {align: 'left'}),
-      {type: 'shape', kind: 'line', x: 12, y: 49, w: 142, h: 6, stroke: 2},
-      T(t('ex_welcome_note'), 12, 60, 142, 22, {...light, align: 'left'}),
-      {type: 'qr', data: 'Welcome', x: 157, y: 10, w: 76, h: 76}]}),
+      {type: 'shape', kind: 'rect', x: 10, y: 2, w: 220, h: 92, radius: 10, stroke: 3},
+      {type: 'icon', name: 'heart', x: 18, y: 12, w: 30, h: 30, weight: 2.5},
+      T(t('ex_welcome'), 52, 9, 102, 36, {align: 'left'}),
+      {type: 'shape', kind: 'line', x: 18, y: 49, w: 136, h: 6, stroke: 2},
+      T(t('ex_welcome_note'), 18, 60, 136, 22, {...light, align: 'left'}),
+      {type: 'qr', data: 'Welcome', x: 156, y: 14, w: 68, h: 68}]}),
     tpl_name: () => ({els: [T(t('ex_name'), 12, 10, 216, 76)]}),
     tpl_two: () => ({els: [
       T(t('ex_title'), 10, 8, 220, 46),
@@ -25,7 +25,7 @@
       series: {mode: 'count', start: 1, step: 1, count: 10},
     }),
     tpl_wifi: () => ({els: [
-      {type: 'qr', kind: 'wifi', ssid: 'MyNetwork', pass: 'password', x: 6, y: 5, w: 87, h: 87},
+      {type: 'qr', kind: 'wifi', ssid: 'MyNetwork', pass: 'password', x: 10, y: 6, w: 84, h: 84},
       {type: 'icon', name: 'wifi', x: 142, y: 6, w: 46, h: 46, weight: 2.5},
       T('MyNetwork', 102, 58, 130, 28)]}),
     tpl_food: () => ({els: [
@@ -50,13 +50,48 @@
     tpl_fragile: () => ({els: [
       {type: 'icon', name: 'fragile', x: 8, y: 14, w: 68, h: 68},
       T(t('ex_fragile'), 76, 16, 88, 64),
-      {type: 'icon', name: 'up', x: 166, y: 14, w: 68, h: 68}]}),
+      {type: 'icon', name: 'up', x: 162, y: 14, w: 68, h: 68}]}),
     tpl_code: () => ({els: [
       T(t('ex_tea'), 10, 5, 220, 22),
       {type: 'barcode', format: 'ean13', data: '400638133393', x: 10, y: 30, w: 220, h: 62}]}),
     tpl_warn: () => ({els: [
-      {type: 'shape', kind: 'rect', x: 6, y: 4, w: 228, h: 88, radius: 10, stroke: 4},
+      {type: 'shape', kind: 'rect', x: 10, y: 4, w: 220, h: 88, radius: 10, stroke: 4},
       {type: 'icon', name: 'warning', x: 16, y: 16, w: 64, h: 64, weight: 2.2},
       T(t('ex_warn'), 88, 15, 138, 66)]}),
+    tpl_address: () => ({els: [
+      {type: 'icon', name: 'home', x: 10, y: 26, w: 40, h: 40},
+      T(t('ex_address'), 58, 6, 172, 84, {...light, align: 'left'})]}),
+    tpl_found: () => ({els: [
+      {type: 'icon', name: 'phone', x: 10, y: 22, w: 50, h: 50},
+      T(t('ex_found'), 64, 8, 166, 36, {align: 'left'}),
+      T('+421 900 123 456', 64, 52, 166, 32, {...light, align: 'left'})]}),
+    tpl_spice: () => ({els: [
+      {type: 'shape', kind: 'rect', x: 10, y: 3, w: 220, h: 90, radius: 40, stroke: 3},
+      T(t('ex_spice'), 30, 10, 180, 52),
+      T('{{date:MM/YYYY}}', 30, 64, 180, 22, light)]}),
+    tpl_medicine: () => ({els: [
+      {type: 'icon', name: 'pill', x: 10, y: 20, w: 56, h: 56},
+      T(t('ex_medicine'), 74, 8, 156, 46, {align: 'left'}),
+      T(`${t('ex_expires')} {{date+365:MM/YYYY}}`, 74, 60, 156, 24, {...light, align: 'left'})]}),
+    tpl_plant: () => ({els: [
+      {type: 'icon', name: 'leaf', x: 10, y: 18, w: 60, h: 60},
+      T(t('ex_plant'), 76, 8, 154, 48, {align: 'left'}),
+      T(`${t('ex_sown')} {{date:DD.MM.YYYY}}`, 76, 62, 154, 22, {...light, align: 'left'})]}),
+    tpl_sale: () => ({els: [
+      T('-20 %', 10, 4, 150, 60),
+      T(t('ex_sale'), 10, 66, 150, 26, light),
+      {type: 'icon', name: 'tag', x: 166, y: 18, w: 60, h: 60}]}),
+    tpl_scan: () => ({els: [
+      {type: 'qr', data: 'https://example.com', x: 10, y: 6, w: 84, h: 84},
+      T(t('ex_scan_me'), 102, 8, 128, 50, {align: 'left'}),
+      T('example.com', 102, 64, 128, 22, {...light, align: 'left'})]}),
+    tpl_archive: () => ({els: [
+      {type: 'icon', name: 'box', x: 10, y: 18, w: 60, h: 60},
+      T(t('ex_archive'), 76, 8, 154, 46, {align: 'left'}),
+      T('{{date:YYYY}}', 76, 58, 154, 30, {...light, align: 'left'})]}),
+    tpl_socket: () => ({
+      els: [{type: 'icon', name: 'socket', x: 10, y: 18, w: 60, h: 60}, T(`${t('ex_socket')} {{n}}`, 76, 14, 154, 68, {align: 'left'})],
+      series: {mode: 'count', start: 1, step: 1, count: 6},
+    }),
   };
 })();

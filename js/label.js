@@ -36,7 +36,7 @@
     const size = d.size || {}, series = d.series || {};
     return {
       v: 1, name: str(d.name, '', 80),
-      size: {len: num(size.len, 10, 300, 30), tape: num(size.tape, 12, 30, 14), media: pick(size.media, ['gap', 'cont']), auto: size.auto ?? true, turn: !!size.turn, mirror: !!size.mirror},
+      size: {len: num(size.len, 10, 300, 30), tape: num(size.tape, 12, 30, 14), media: pick(size.media, ['gap', 'cont']), auto: size.auto ?? true, turn: !!size.turn, mirror: !!size.mirror, margin: num(size.margin, 0, 5, 1)},
       series: {mode: pick(series.mode, ['off', 'count', 'data', 'form']), start: Math.round(num(series.start, -1e9, 1e9, 1)), step: Math.round(num(series.step, -1e6, 1e6, 1)),
         count: Math.round(num(series.count, 1, 999, 10)), csv: str(series.csv, '', 2e6), header: series.header ?? true, keep: !!series.keep,
         form: (Array.isArray(series.form) ? series.form : []).filter(f => f && typeof f.key === 'string').slice(0, 40).map(f => ({key: str(f.key, '', 80), type: pick(f.type, ['text', 'number', 'date', 'list']), value: str(f.value, '', 600), list: str(f.list, '', 2000)})),
@@ -271,6 +271,9 @@
     return {l: cx - w / 2, r: cx + w / 2, t: cy - h / 2, b: cy + h / 2, cx, cy, w, h};
   }
 
+  /** Dots at each end of a label that may be cut off, because the tape never stops at exactly the same place. */
+  const edge = doc => doc.size.media === 'gap' || !doc.size.auto ? Math.round(doc.size.margin * DPMM) : 0;
+
   function labelWidth(doc) {
     const {media, auto, len} = doc.size;
     if (media === 'cont' && auto && doc.els.length) return Math.round(num(Math.max(...doc.els.map(e => bounds(e).r)) + 4, 40, MAX_ROWS, 240));
@@ -279,18 +282,20 @@
 
   /** @returns {{W, bits: Uint8Array, warnings: Map<string, string>}} bits: 1 = black, row by row */
   function render(doc, row = {n: '1'}) {
-    const W = labelWidth(doc), bits = new Uint8Array(W * H), warnings = new Map();
+    const W = labelWidth(doc), bits = new Uint8Array(W * H), warnings = new Map(), m = edge(doc);
     for (const e of doc.els) {
       const g = makeCanvas(W, H);
       g.fillStyle = g.strokeStyle = '#000';
       if (e.type === 'poster') paintPoster(g, e, row, W, doc); else {
       g.translate(e.x + e.w / 2, e.y + e.h / 2); g.rotate(e.rot * Math.PI / 180);
-      if (e.type === 'image') { paintImage(bits, W, g, e); continue; }
+      if (e.type === 'image') { paintImage(bits, W, g, e); const b = bounds(e); if (m && (b.l < m - .5 || b.r > W - m + .5)) warnings.set(e.id, 'warn_edge'); continue; }
       try { const w = PAINT[e.type](g, e, row); if (w) warnings.set(e.id, w); }
       catch (err) { warnings.set(e.id, err.message); continue; }
       }
       const px = g.getImageData(0, 0, W, H).data;
-      for (let i = 0; i < bits.length; i++) if (px[i * 4 + 3] >= 128) bits[i] = px[i * 4] < 128 ? 1 : 0;
+      let cut = false;
+      for (let i = 0; i < bits.length; i++) if (px[i * 4 + 3] >= 128) { const ink = px[i * 4] < 128 ? 1 : 0; bits[i] = ink; if (ink && m && e.type !== 'poster') { const x = i % W; if (x < m || x >= W - m) cut = true; } }
+      if (cut && !warnings.has(e.id)) warnings.set(e.id, 'warn_edge');
     }
     return {W, bits, warnings};
   }
@@ -346,5 +351,5 @@
     return cleanDoc(d);
   }
 
-  window.Label = {pack, unpack, formFields, FONTS, cleanDoc, cleanElement, seriesRows, copiesOf, table, expand, qrText, render, toRaster, toCanvas, testLabel, loadImages, bounds, labelWidth, fitText, uid};
+  window.Label = {edge, pack, unpack, formFields, FONTS, cleanDoc, cleanElement, seriesRows, copiesOf, table, expand, qrText, render, toRaster, toCanvas, testLabel, loadImages, bounds, labelWidth, fitText, uid};
 })();
