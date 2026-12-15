@@ -247,6 +247,10 @@
   };
   /** A big text needs one label per tile. */
   function tiles(e) { Object.assign(doc.series, {mode: 'count', start: 1, step: 1, count: e.rows * e.cols, keep: false}); rowIndex = 0; }
+  // Phones know .csv under several types (text/comma-separated-values, text/plain...) and grey out files
+  // whose type is not listed. The format is recognised from the content anyway, so they get no filter.
+  const PHONE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
+  const TABLES = PHONE ? '' : '.xlsx,.xlsm,.csv,.tsv,.txt,text/csv,text/comma-separated-values,text/tab-separated-values,text/plain,application/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
   function pickFile(accept, use) { const f = $('file'); f.accept = accept; f.value = ''; f.onchange = () => f.files[0] && use(f.files[0]); f.click(); }
 
   /** Shrink to what the head can resolve, so documents stay small. */
@@ -409,7 +413,7 @@
     if (s.mode === 'form') list.push(...formSetup(s));
     if (s.mode === 'data') {
       const {names, rows: data} = Label.table(s);
-      list.push(h('button.btn' + (data.length ? '' : '.main'), {onclick: () => pickFile('.xlsx,.xlsm,.csv,.tsv,.txt', openTable)}, svg(UI.table), t('csv_open')));
+      list.push(h('button.btn' + (data.length ? '' : '.main'), {onclick: () => pickFile(TABLES, openTable)}, svg(UI.table), t('csv_open')));
       if (data.length) list.push(
         h('button.btn', {onclick: tableDialog}, t('table_open', data.length - s.skip.filter(i => i < data.length).length, data.length)),
         check(s, 'header', t('header_row'), true),
@@ -473,6 +477,7 @@
   // ---- tables
   async function openTable(file) {
     try {
+      if (/^(image|video|audio)\//.test(file.type)) throw Object.assign(new Error('not a table'), {code: 'err_file'});
       const book = await Sheet.open(file), use = async i => {
         const data = await book.read(i);
         if (!data.length) return toast(t('err_empty'), {bad: true});
