@@ -45,7 +45,7 @@
     get(k, def) { try { return JSON.parse(localStorage.getItem('stitkovacka.' + k)) ?? def; } catch { return def; } },
     set(k, v) { try { localStorage.setItem('stitkovacka.' + k, JSON.stringify(v)); return true; } catch { return false; } },
   };
-  const VERSION = '1.0.0';
+  const VERSION = '1.0.1';
   const MM = 96 / 25.4; // CSS pixels per millimetre as browsers assume; screens differ, hence the calibration
   const prefs = {lang: null, density: 1, insertAs: 'text', real: false, mm: MM, smooth: true, ...store.get('prefs', {})};
   const savePrefs = () => store.set('prefs', prefs);
