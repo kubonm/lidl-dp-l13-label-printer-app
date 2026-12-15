@@ -170,6 +170,7 @@ I18N.add('hu', 'Magyar', {
   ex_scan_me: 'Szkennelj be',
   ex_archive: 'Számlák',
   ex_socket: 'Konnektor',
+  smooth_preview: 'Simított előnézet, közelebb a nyomtatotthoz',
   many: 'Ez {0} címkét nyomtat ki. Folytatod?',
   // library
   templates: 'Sablonok',

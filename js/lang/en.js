@@ -170,6 +170,7 @@ I18N.add('en', 'English', {
   ex_scan_me: 'Scan me',
   ex_archive: 'Invoices',
   ex_socket: 'Socket',
+  smooth_preview: 'Smooth preview, closer to the printed look',
   many: 'This prints {0} labels. Continue?',
   // library
   templates: 'Templates',

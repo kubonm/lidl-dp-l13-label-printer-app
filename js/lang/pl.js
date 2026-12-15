@@ -170,6 +170,7 @@ I18N.add('pl', 'Polski', {
   ex_scan_me: 'Zeskanuj mnie',
   ex_archive: 'Faktury',
   ex_socket: 'Gniazdko',
+  smooth_preview: 'Wygładzony podgląd, bliższy wydrukowi',
   many: 'Liczba etykiet do wydrukowania: {0}. Kontynuować?',
   // library
   templates: 'Szablony',

@@ -170,6 +170,7 @@ I18N.add('cs', 'Čeština', {
   ex_scan_me: 'Naskenuj mě',
   ex_archive: 'Faktury',
   ex_socket: 'Zásuvka',
+  smooth_preview: 'Vyhlazený náhled, bližší vytištěnému štítku',
   many: 'Počet štítků k tisku: {0}. Pokračovat?',
   // library
   templates: 'Šablony',

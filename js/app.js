@@ -47,7 +47,7 @@
   };
   const VERSION = '1.0.0';
   const MM = 96 / 25.4; // CSS pixels per millimetre as browsers assume; screens differ, hence the calibration
-  const prefs = {lang: null, density: 1, insertAs: 'text', real: false, mm: MM, ...store.get('prefs', {})};
+  const prefs = {lang: null, density: 1, insertAs: 'text', real: false, mm: MM, smooth: true, ...store.get('prefs', {})};
   const savePrefs = () => store.set('prefs', prefs);
 
   // ---- state
@@ -110,7 +110,7 @@
   function paint() {
     rows = Label.seriesRows(doc.series); rowIndex = clamp(rowIndex, 0, Math.max(0, rows.length - 1));
     out = Label.render(doc, rows[rowIndex]);
-    Label.toCanvas(out, $('canvas'));
+    prefs.smooth ? smoothCanvas(out, $('canvas')) : Label.toCanvas(out, $('canvas')); $('canvas').classList.toggle('smooth', prefs.smooth);
     Label.loadImages(doc).then(fresh => fresh && draw());
 
     const tape = doc.size.tape * DPMM, box = $('scroller'), W = out.W;
@@ -134,6 +134,20 @@
     $('rowInfo').textContent = `${rows.length && rowIndex + 1} / ${rows.length}`;
     $('prevRow').disabled = !rowIndex; $('nextRow').disabled = rowIndex >= rows.length - 1;
     overlay(); warning(); paintModes(); printButton();
+  }
+
+  /** The printed dots blur into smooth shapes on paper; scale the dots up softly and cut them at half grey to show that. */
+  const scratch = document.createElement('canvas');
+  function smoothCanvas(res, canvas) {
+    const {W} = res, H = HEAD, k = Math.max(1, Math.min(6, Math.round(px * (devicePixelRatio || 1)), Math.floor(Math.sqrt(9e6 / (W * H)))));
+    Label.toCanvas(res, scratch);
+    canvas.width = W * k; canvas.height = H * k;
+    const g = canvas.getContext('2d', {willReadFrequently: true});
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(scratch, 0, 0, W * k, H * k);
+    if (k < 2) return;
+    const d = g.getImageData(0, 0, W * k, H * k), p = d.data;
+    for (let i = 0; i < p.length; i += 4) { const v = clamp((p[i] - 128) * 3.2 + 128, 26, 255); p[i] = p[i + 1] = p[i + 2] = v; }
+    g.putImageData(d, 0, 0);
   }
 
   const GRIPS = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]];
@@ -407,7 +421,7 @@
       !cont && h('div.btns', {}, [30, 40, 50].map(l => h('button.btn', {onclick: () => { s.len = l; edited(true); }}, `${l} mm`))),
       !(cont && s.auto) && field(t('margin'), number(s, 'margin', 0, 5, 0.5)), !(cont && s.auto) && h('p.hint', {}, t('margin_hint')),
       h('p.hint', {}, t('size_hint')),
-      h('h3', {}, t('options')), check(s, 'turn', t('turn')), check(s, 'mirror', t('mirror')),
+      h('h3', {}, t('options')), check(s, 'turn', t('turn')), check(s, 'mirror', t('mirror')), h('label.check', {}, h('input', {type: 'checkbox', checked: prefs.smooth, onchange: ev => { prefs.smooth = ev.target.checked; savePrefs(); draw(); }}), t('smooth_preview')),
       h('div.btns', {}, h('button.btn', {onclick: savePNG}, t('save_png'))),
     ];
   }

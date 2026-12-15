@@ -170,6 +170,7 @@ I18N.add('de', 'Deutsch', {
   ex_scan_me: 'Scan mich',
   ex_archive: 'Rechnungen',
   ex_socket: 'Steckdose',
+  smooth_preview: 'Geglättete Vorschau, näher am Druckbild',
   many: 'Es werden {0} Etiketten gedruckt. Fortfahren?',
   // library
   templates: 'Vorlagen',
