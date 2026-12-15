@@ -475,6 +475,12 @@
   }
 
   // ---- tables
+  /** A table is loaded but the label shows none of its columns, so every label would come out the same. */
+  function noColumn(d) {
+    if (d.series.mode !== 'data') return false;
+    const names = Label.table(d.series).names.map(n => n.toLowerCase()), used = Label.formFields(d).map(f => f.key.toLowerCase());
+    return names.length > 0 && !used.some(k => names.includes(k));
+  }
   async function openTable(file) {
     try {
       if (/^(image|video|audio)\//.test(file.type)) throw Object.assign(new Error('not a table'), {code: 'err_file'});
@@ -483,6 +489,7 @@
         if (!data.length) return toast(t('err_empty'), {bad: true});
         commit(); Object.assign(doc.series, {mode: 'data', csv: Sheet.toText(data), skip: [], header: true, copies: ''}); tab = 'series'; selId = null; rowIndex = 0; commit(); refresh();
         toast(t(data.cut ? 'loaded_cut' : 'loaded', Math.max(0, data.length - 1)), {bad: data.cut});
+        if (noColumn(doc)) toast(t('no_column'), {label: t('as_label'), action: () => layOut(Label.table(doc.series).names), ms: 15000});
       };
       if (book.sheets.length < 2) return await use(0);
       show(t('pick_sheet'), [h('div.btns', {}, book.sheets.map((name, i) => h('button.btn', {onclick: () => { dialog.close(); use(i).catch(tableFail); }}, name)))], {small: true});
@@ -705,7 +712,9 @@
   }
   async function runJob(spec, from, align) {
     const jobDoc = spec.doc, list = jobList(spec).slice(from), total = list.length, gap = jobDoc.size.media === 'gap';
-    if (!total || (!printer.connected && !await connect(undefined, true))) return;
+    if (!total) return;
+    if (spec.only == null && total > 1 && noColumn(jobDoc) && !confirm(t('same_all', total))) return;
+    if (!printer.connected && !await connect(undefined, true)) return;
     if (total > 20 && !confirm(t('many', total))) return;
     if (!align && printer.isNew && gap && printer.profile.verified) {
       const answer = await askAlign(); if (!answer) return; align = answer === 'align';

@@ -141,6 +141,8 @@ I18N.add('cs', 'Čeština', {
   print_n: 'Vytisknout štítky: {0}',
   printing: 'Zastavit · {0} z {1}',
   printed: 'Vytištěno: {0}',
+  no_column: 'Štítek zatím nepoužívá žádný sloupec z tabulky.',
+  same_all: 'Štítek nepoužívá žádný sloupec z tabulky, takže budou všechny stejné ({0}). Vytisknout i tak?',
   many: 'Počet štítků k tisku: {0}. Pokračovat?',
   // library
   templates: 'Šablony',

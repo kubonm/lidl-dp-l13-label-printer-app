@@ -141,6 +141,8 @@ I18N.add('pl', 'Polski', {
   print_n: 'Drukuj etykiety: {0}',
   printing: 'Zatrzymaj · {0} z {1}',
   printed: 'Wydrukowano: {0}',
+  no_column: 'Etykieta nie używa jeszcze żadnej kolumny z tabeli.',
+  same_all: 'Etykieta nie używa żadnej kolumny z tabeli, więc wszystkie etykiety ({0}) będą takie same. Drukować mimo to?',
   many: 'Liczba etykiet do wydrukowania: {0}. Kontynuować?',
   // library
   templates: 'Szablony',

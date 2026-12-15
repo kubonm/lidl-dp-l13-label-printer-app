@@ -141,6 +141,8 @@ I18N.add('hu', 'Magyar', {
   print_n: '{0} címke nyomtatása',
   printing: 'Leállítás · {0} / {1}',
   printed: 'Kinyomtatva: {0}',
+  no_column: 'A címke még nem használja a táblázat egyik oszlopát sem.',
+  same_all: 'A címke nem használja a táblázat egyik oszlopát sem, így mind a(z) {0} címke egyforma lesz. Mégis nyomtassam?',
   many: 'Ez {0} címkét nyomtat ki. Folytatod?',
   // library
   templates: 'Sablonok',

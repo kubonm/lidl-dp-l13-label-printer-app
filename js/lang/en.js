@@ -141,6 +141,8 @@ I18N.add('en', 'English', {
   print_n: 'Print {0} labels',
   printing: 'Stop · {0} of {1}',
   printed: 'Printed: {0}',
+  no_column: 'The label does not use any column of the table yet.',
+  same_all: 'The label uses no column of the table, so all {0} labels will be the same. Print anyway?',
   many: 'This prints {0} labels. Continue?',
   // library
   templates: 'Templates',

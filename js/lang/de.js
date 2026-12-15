@@ -141,6 +141,8 @@ I18N.add('de', 'Deutsch', {
   print_n: '{0} Etiketten drucken',
   printing: 'Stopp · {0} von {1}',
   printed: 'Gedruckt: {0}',
+  no_column: 'Das Etikett nutzt noch keine Spalte der Tabelle.',
+  same_all: 'Das Etikett nutzt keine Spalte der Tabelle, alle {0} Etiketten werden gleich. Trotzdem drucken?',
   many: 'Es werden {0} Etiketten gedruckt. Fortfahren?',
   // library
   templates: 'Vorlagen',

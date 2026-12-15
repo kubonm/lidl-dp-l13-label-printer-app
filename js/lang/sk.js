@@ -141,6 +141,8 @@ I18N.add('sk', 'Slovenčina', {
   print_n: 'Vytlačiť štítky: {0}',
   printing: 'Zastaviť · {0} z {1}',
   printed: 'Vytlačené: {0}',
+  no_column: 'Štítok zatiaľ nepoužíva žiadny stĺpec z tabuľky.',
+  same_all: 'Štítok nepoužíva žiadny stĺpec z tabuľky, takže budú všetky rovnaké ({0}). Vytlačiť aj tak?',
   many: 'Počet štítkov na vytlačenie: {0}. Pokračovať?',
   // library
   templates: 'Šablóny',
